@@ -1,0 +1,27 @@
+'name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  repository-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check public repository boundary
+        shell: bash
+        run: |
+          test -f README.md
+          test -f LICENSE
+          test -f NOTICE
+          test -f THIRD_PARTY.md
+          test ! -e docs
+          test ! -e research
+      - name: Check markdown files
+        shell: bash
+        run: |
+          test -s README.md
+          test -s CONTRIBUTING.md
+          test -s SECURITY.md
+'
