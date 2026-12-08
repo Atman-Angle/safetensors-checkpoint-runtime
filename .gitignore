@@ -1,0 +1,22 @@
+# Internal planning and research
+/docs/
+/research/
+/GLOSSARY.md
+/cls.html
+/mare.html
+/marestats.html
+/modules.json
+/modules2.json
+/mrb.txt
+/headers.txt
+/nlp.html
+/search.py
+/doc.sh
+
+# Local and generated files
+.vscode/
+.idea/
+.DS_Store
+*.log
+coverage/
+target/
