@@ -1,19 +1,40 @@
 # MoonBit SafeTensors Checkpoint Runtime
 
-A MoonBit runtime library for reading SafeTensors checkpoints by byte range, decoding common dtypes, validating sharded indexes, and checking model tensor contracts.
+A MoonBit library for reading named tensors from single-file SafeTensors
+checkpoints and decoding F32, F16, and BF16 weights.
 
 ## Project status
 
-The repository is being built as a production-oriented MoonBit foundation. The public implementation will grow from the following boundaries.
+The single-file reader accepts a `ByteSource`, validates the checkpoint header
+and layout, and returns tensor metadata and payload bytes by name. The included
+`BytesSource` lets callers pass checkpoint bytes they already have in memory.
+Metadata inspection reads zero payload bytes through the source, and a named
+read requests only the target tensor's payload range. Callers can also read
+each tensor in header order or decode supported payloads into MoonBit `Float`s.
 
-- Metadata-only inspection without payload reads
-- Single-tensor raw range reads
-- F16, BF16, and F32 decoding
-- Hugging Face style shard indexes
-- Structured checkpoint contract errors
-- Native and wasm-gc or js compatible core byte parsing
+Hugging Face shard indexes, model tensor contract validation, a Native file
+adapter, and the CLI are planned.
 
-See the public issues and commit history for the implementation sequence. Internal planning material stays outside this repository.
+## Reproduce a named tensor read
+
+From the repository root, run the public API tests on either backend. The
+tests embed the checkpoint bytes so the sample runs without a model download
+or a Python installation.
+
+```powershell
+moon test --target native --target-dir target/moon --filter 'C-0*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'C-0*' --deny-warn
+```
+
+| Input | Result checked by the test |
+| --- | --- |
+| [float_decode.safetensors](fixtures/single-file/float_decode.safetensors), tensor `f32` (C-03) | `Checkpoint::tensor` returns dtype `F32` and shape `[17]`. `read_raw` returns 68 bytes from `[192, 260)`. `decode_into` produces 17 values that match the NumPy reference, including `1.0`, `-1.0`, and `-2.5` at indices 7–9. |
+| [Four-tensor range fixture](runtime/checkpoint_test.mbt), tensor `target` (C-01) | The recorded reads are `[0, 8)` for the prefix, `[8, 233)` for the header, and `[234, 238)` for the tensor. The payload returned is `00 00 a0 3f` and other tensors' payloads are skipped. |
+| Same four-tensor fixture, name `missing` (C-01) | Returns `TensorNotFound("missing")` with zero additional payload reads. |
+
+C-03 verifies the decoded values. C-01 verifies the exact byte ranges recorded
+at the `ByteSource` boundary. See the [F32 test](decode/floats_test.mbt) and
+[fixture conventions](fixtures/README.md#floating-point-reference).
 
 ## Byte source
 
@@ -29,6 +50,8 @@ snapshot on size queries and reads, including same-length changes, and return
 `SourceChanged` when its identity changes. Both `SourceChanged` and
 `ShortRead` report how many bytes were transferred before failure. The caller
 must discard the destination after a failed transfer.
+
+## Run all tests
 
 Run the same in-memory suite on Native and JavaScript from the repository root.
 The JavaScript run uses Node.js. The suite was verified with MoonBit
