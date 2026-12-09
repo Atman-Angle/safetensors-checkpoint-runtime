@@ -1,19 +1,40 @@
 # MoonBit SafeTensors Checkpoint Runtime
 
-A MoonBit runtime library for reading SafeTensors checkpoints by byte range, decoding common dtypes, validating sharded indexes, and checking model tensor contracts.
+A MoonBit library for reading named tensors from single-file SafeTensors
+checkpoints and decoding F32, F16, and BF16 weights.
 
 ## Project status
 
-The repository is being built as a production-oriented MoonBit foundation. The public implementation will grow from the following boundaries.
+The single-file reader accepts a `ByteSource`, validates the checkpoint header
+and layout, and returns tensor metadata and payload bytes by name. The included
+`BytesSource` lets callers pass checkpoint bytes they already have in memory.
+Metadata inspection reads zero payload bytes through the source, and a named
+read requests only the target tensor's payload range. Callers can also read
+each tensor in header order or decode supported payloads into MoonBit `Float`s.
 
-- Metadata-only inspection without payload reads
-- Single-tensor raw range reads
-- F16, BF16, and F32 decoding
-- Hugging Face style shard indexes
-- Structured checkpoint contract errors
-- Native and wasm-gc or js compatible core byte parsing
+Hugging Face shard indexes, model tensor contract validation, a Native file
+adapter, and the CLI are planned.
 
-See the public issues and commit history for the implementation sequence. Internal planning material stays outside this repository.
+## Reproduce a named tensor read
+
+From the repository root, run the public API tests on either backend. The
+tests embed the checkpoint bytes so the sample runs without a model download
+or a Python installation.
+
+```powershell
+moon test --target native --target-dir target/moon --filter 'C-0*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'C-0*' --deny-warn
+```
+
+| Input | Result checked by the test |
+| --- | --- |
+| [float_decode.safetensors](fixtures/single-file/float_decode.safetensors), tensor `f32` (C-03) | `Checkpoint::tensor` returns dtype `F32` and shape `[17]`. `read_raw` returns 68 bytes from `[192, 260)`. `decode_into` produces 17 values that match the NumPy reference, including `1.0`, `-1.0`, and `-2.5` at indices 7–9. |
+| [Four-tensor range fixture](runtime/checkpoint_test.mbt), tensor `target` (C-01) | The recorded reads are `[0, 8)` for the prefix, `[8, 233)` for the header, and `[234, 238)` for the tensor. The payload returned is `00 00 a0 3f` and other tensors' payloads are skipped. |
+| Same four-tensor fixture, name `missing` (C-01) | Returns `TensorNotFound("missing")` with zero additional payload reads. |
+
+C-03 verifies the decoded values. C-01 verifies the exact byte ranges recorded
+at the `ByteSource` boundary. See the [F32 test](decode/floats_test.mbt) and
+[fixture conventions](fixtures/README.md#floating-point-reference).
 
 ## Byte source
 
@@ -29,6 +50,8 @@ snapshot on size queries and reads, including same-length changes, and return
 `SourceChanged` when its identity changes. Both `SourceChanged` and
 `ShortRead` report how many bytes were transferred before failure. The caller
 must discard the destination after a failed transfer.
+
+## Run all tests
 
 Run the same in-memory suite on Native and JavaScript from the repository root.
 The JavaScript run uses Node.js. The suite was verified with MoonBit
@@ -67,7 +90,43 @@ Layout recognizes BOOL, signed and unsigned 8-, 16-, 32-, and 64-bit
 integers, F16, BF16, F32, F64, C64, F8_E4M3, F8_E5M2, F8_E8M0, F6_E2M3,
 F6_E3M2, and F4. Packed tensors must end at a byte boundary. Unknown
 codes retain their declared ranges and produce `UnknownDType` when checked
-for numeric decoding. Numeric decoding is a separate runtime operation.
+for numeric decoding.
+
+`Limits` configures file length, header length, tensor count, rank, dimension
+length, and element count. The defaults cap the header at 100,000,000 bytes,
+tensor count at 1,000,000, and rank at 64. `ReadBudget` caps individual reads
+and their total, including the fixed prefix. Header lengths above 100,000,000
+bytes are rejected even if the caller raises the limit.
+
+## Raw reads and numeric decoding
+
+`runtime.Checkpoint::open(source, limits~, budget~)` binds the validated header
+to its `ByteSource` snapshot. `read_raw(name, budget~)` returns the named
+tensor's bytes with one payload range read for a nonempty tensor.
+`read_all(consumer, budget~)` calls `consumer(spec, bytes)` in JSON header order,
+including empty tensors, and reads each tensor after the preceding callback
+returns. The caller controls how long to retain the delivered bytes.
+
+Each payload operation starts with its own `format.ReadBudget`. The defaults
+allow 100,000,000 bytes per range and 100,000,008 bytes in total. For larger
+operations supply explicit limits. An owned tensor is limited to
+2,147,483,647 bytes by the signed index width. `read_all` reports logical range
+calls, requested bytes, and returned bytes. A `Limit` carries the counters
+before the rejected request. A source or consumer error carries the counters
+through the failing operation, including partial bytes reported by the source.
+Opening the checkpoint is accounted for by the separate header budget.
+
+`decode.decode_into(dtype, bytes[:], destination)` accepts a little-endian
+F32, F16, or BF16 buffer and writes into a caller-owned `FixedArray[Float]`.
+It returns the number of elements written and leaves any spare capacity
+untouched. It validates byte alignment and capacity before writing. Finite
+values, signed zeros, and signed infinities are represented exactly. NaN
+classification is portable across backends. Raw reads accept any validated
+dtype. Decode returns `DType(UnsupportedDecode(dtype))` for recognized types
+without a decoder and `DType(UnknownDType(code))` for unrecognized codes.
+
+See the [NumPy reference fixtures](fixtures/README.md#floating-point-reference)
+for the comparison rules and reproduction commands.
 
 ## License
 

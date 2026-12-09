@@ -106,13 +106,15 @@ pub fn Header::tensor(self : Header, name : String) -> TensorSpec? {
 }
 
 ///|
+/// Iterates over the validated specifications in header order.
+pub fn Header::iter_tensors(self : Header) -> Iter[TensorSpec] {
+  self.tensors.iter().map(entry => entry.1)
+}
+
+///|
 /// Returns a new array of specifications in header order.
 pub fn Header::list_tensors(self : Header) -> Array[TensorSpec] {
-  let tensors = []
-  for _, tensor in self.tensors {
-    tensors.push(tensor)
-  }
-  tensors
+  self.iter_tensors().collect()
 }
 
 ///|

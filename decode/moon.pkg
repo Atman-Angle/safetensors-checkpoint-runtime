@@ -1,0 +1,9 @@
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/format",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/runtime",
+  "Atman-Angle/safetensors-checkpoint-runtime/source",
+} for "test"
