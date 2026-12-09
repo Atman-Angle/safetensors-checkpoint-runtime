@@ -67,7 +67,43 @@ Layout recognizes BOOL, signed and unsigned 8-, 16-, 32-, and 64-bit
 integers, F16, BF16, F32, F64, C64, F8_E4M3, F8_E5M2, F8_E8M0, F6_E2M3,
 F6_E3M2, and F4. Packed tensors must end at a byte boundary. Unknown
 codes retain their declared ranges and produce `UnknownDType` when checked
-for numeric decoding. Numeric decoding is a separate runtime operation.
+for numeric decoding.
+
+`Limits` configures file length, header length, tensor count, rank, dimension
+length, and element count. The defaults cap the header at 100,000,000 bytes,
+tensor count at 1,000,000, and rank at 64. `ReadBudget` caps individual reads
+and their total, including the fixed prefix. Header lengths above 100,000,000
+bytes are rejected even if the caller raises the limit.
+
+## Raw reads and numeric decoding
+
+`runtime.Checkpoint::open(source, limits~, budget~)` binds the validated header
+to its `ByteSource` snapshot. `read_raw(name, budget~)` returns the named
+tensor's bytes with one payload range read for a nonempty tensor.
+`read_all(consumer, budget~)` calls `consumer(spec, bytes)` in JSON header order,
+including empty tensors, and reads each tensor after the preceding callback
+returns. The caller controls how long to retain the delivered bytes.
+
+Each payload operation starts with its own `format.ReadBudget`. The defaults
+allow 100,000,000 bytes per range and 100,000,008 bytes in total. For larger
+operations supply explicit limits. An owned tensor is limited to
+2,147,483,647 bytes by the signed index width. `read_all` reports logical range
+calls, requested bytes, and returned bytes. A `Limit` carries the counters
+before the rejected request. A source or consumer error carries the counters
+through the failing operation, including partial bytes reported by the source.
+Opening the checkpoint is accounted for by the separate header budget.
+
+`decode.decode_into(dtype, bytes[:], destination)` accepts a little-endian
+F32, F16, or BF16 buffer and writes into a caller-owned `FixedArray[Float]`.
+It returns the number of elements written and leaves any spare capacity
+untouched. It validates byte alignment and capacity before writing. Finite
+values, signed zeros, and signed infinities are represented exactly. NaN
+classification is portable across backends. Raw reads accept any validated
+dtype. Decode returns `DType(UnsupportedDecode(dtype))` for recognized types
+without a decoder and `DType(UnknownDType(code))` for unrecognized codes.
+
+See the [NumPy reference fixtures](fixtures/README.md#floating-point-reference)
+for the comparison rules and reproduction commands.
 
 ## License
 

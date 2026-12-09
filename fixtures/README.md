@@ -74,3 +74,25 @@ They include a leading zero and an incomplete exponent in JSON numbers,
 a dimension above UInt64, and an unknown dtype with a zero-element shape
 and a nonempty payload.
 The generator records each case's input shape, offsets, and payload.
+
+## Floating-point reference
+
+`single-file/float_decode.safetensors` contains 17 values each for F32, F16
+and BF16. The samples include positive and negative zero, subnormals, normal
+values, maximum finite magnitudes, both infinities and quiet and signaling NaN
+encodings. The generator verifies the fixture payload with Python SafeTensors
+and emits the embedded checkpoint and NumPy reference words for both backends.
+
+NumPy interprets F32 payload words directly and converts binary16 to binary32.
+The BF16 reference uses NumPy arithmetic on the exponent and significand.
+MoonBit compares each sample's non-NaN Float bits exactly, giving zero absolute
+and relative tolerance for finite values and checking the sign of zero and
+infinity. It compares NaNs by classification. The C-04 tests also compare
+ordered block checksums across all 65,536 input encodings of each 16-bit dtype.
+
+```powershell
+python -B fixtures/generate_float_reference.py --check
+moon test --target native --target-dir target/moon --filter 'C-0*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'C-0*' --deny-warn
+```
+'

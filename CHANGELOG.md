@@ -12,3 +12,7 @@
   including tensor shape and layout checks, structured errors, and configurable
   limits. Unknown dtype codes retain their declared byte ranges. Added
   reproducible SafeTensors fixtures for the format boundary.
+- Added single-tensor raw reads and header-order streaming with per-operation
+  I/O limits and transfer statistics. Added F32, F16, and BF16 conversion into
+  caller-provided buffers with NumPy reference fixtures.
+'
