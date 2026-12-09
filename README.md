@@ -42,6 +42,33 @@ moon test --target js --target-dir target/moon --deny-warn
 
 See the fixture and recorded read counts in [Fixture conventions](fixtures/README.md).
 
+## Single-file metadata inspection
+
+`format.Header::open(source, limits?, budget?)` validates a SafeTensors file
+through a `source.ByteSource`. It reads the eight-byte little-endian prefix
+and the declared UTF-8 JSON header. It computes the payload location from
+the prefix and validates relative tensor ranges against the file size.
+Inspection does not read payload bytes.
+
+`Header::tensor(name)` and `Header::list_tensors()` expose the dtype, shape,
+element count, relative byte offset, and byte length. Add
+`header.layout.data_offset` to a tensor's relative offset to obtain its
+absolute file offset. The list follows JSON header order. `Header::metadata()`
+returns a copy of the optional string metadata.
+
+The parser requires a JSON object starting at the first header byte and
+permits ASCII space padding. Tensor objects require exactly `dtype`,
+`shape`, and `data_offsets`. Duplicate decoded keys, invalid UTF-8, reversed
+or out-of-bounds ranges, overlaps, gaps, and trailing payload bytes raise
+structured errors. Empty tensors occupy zero bytes and may share a range
+boundary. An empty shape represents one scalar element.
+
+Layout recognizes BOOL, signed and unsigned 8-, 16-, 32-, and 64-bit
+integers, F16, BF16, F32, F64, C64, F8_E4M3, F8_E5M2, F8_E8M0, F6_E2M3,
+F6_E3M2, and F4. Packed tensors must end at a byte boundary. Unknown
+codes retain their declared ranges and produce `UnknownDType` when checked
+for numeric decoding. Numeric decoding is a separate runtime operation.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

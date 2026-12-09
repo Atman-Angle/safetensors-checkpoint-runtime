@@ -16,6 +16,7 @@ jobs:
           test -f LICENSE
           test -f NOTICE
           test -f THIRD_PARTY.md
+          test ! -e internal-dev
           test ! -e docs
           test ! -e research
       - name: Check markdown files
