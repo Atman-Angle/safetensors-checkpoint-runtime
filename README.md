@@ -134,16 +134,18 @@ for the comparison rules and reproduction commands.
 ## Sharded checkpoints
 
 `index.parse_index(source, limits~, budget~)` reads one Hugging Face style index
-document in a single range read and returns a `ShardIndex` that exposes the
-`weight_map`, the declared `metadata.total_size`, and the distinct shard names
-in index order. The document must contain exactly `metadata` and `weight_map`,
-`metadata` must declare an unsigned `total_size`, and unknown metadata keys are
-validated and discarded. Duplicate keys, malformed JSON, unknown top-level
-fields, oversized documents, and exhausted budgets raise structured
-`IndexError`s.
+document in a single range read and returns a `ShardIndex`. `shard_of(name)`,
+`iter_entries()`, and `shard_names()` expose the weight map, and `total_size()`
+returns the declared `metadata.total_size`. The document must contain exactly
+`metadata` and `weight_map`, `metadata` must declare an unsigned `total_size`,
+and unknown metadata keys are validated and discarded. Leading and trailing
+JSON whitespace and a leading byte order mark are accepted. Duplicate keys,
+malformed JSON, unknown top-level fields, oversized documents, and exhausted
+budgets raise structured `IndexError`s.
 
 Every shard name is validated while parsing. Absolute paths, drive letters,
-path separators, colons, control characters, empty names, `.`, and `..` raise
+path separators, colons, control characters, empty names, `.`, `..`, names
+ending in a dot or space, and Windows reserved device names raise
 `UnsafeShardName` before any shard is opened.
 
 `shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~)`
@@ -151,8 +153,16 @@ binds the validated index to a `ShardResolver`. The resolver receives only
 validated plain file names and returns an independent `ByteSource` for each
 shard. `tensor(name, budget~)` and `read_raw(name, budget~)` open only the
 shard that holds the tensor and cache its validated header, so a second tensor
-in the same shard reuses that metadata. The operation budget covers the shard
-header opened by the call and the payload.
+in the same shard reuses that metadata. A shard whose header cannot fit the
+remaining budget is rejected before the resolver is called. The operation
+budget covers the shard header opened by the call and the payload, so a budget
+error reports the remaining allowance rather than the declared total.
+
+Shard metadata is cached under the validated index name. Names are not folded
+to a common case, because that would merge two distinct files on a
+case-sensitive file system; a case-insensitive file system can therefore open
+one physical file twice, which `check_consistency` reports as a shard mismatch
+when both names appear in the index.
 
 `check_consistency(budget~)` traverses every mapping and opens every distinct
 shard. It fails when a mapped tensor is missing from its shard header, when a

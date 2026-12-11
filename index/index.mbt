@@ -119,6 +119,23 @@ fn unsafe_shard_reason(name : String) -> String? {
   if name == "." || name == ".." {
     return Some("path traversal")
   }
+  // Windows opens these names as a different file than the name suggests.
+  let last = name.get(length - 1).unwrap_or(0)
+  if last == 0x2e || last == 0x20 {
+    return Some("trailing dot or space in shard name")
+  }
+  let stem = name[:name.find_code_unit(0x2e).unwrap_or(length)]
+    .to_owned()
+    .to_lower()
+  if stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" {
+    return Some("reserved device name")
+  }
+  if stem.length() == 4 && (stem.has_prefix("com") || stem.has_prefix("lpt")) {
+    let digit = stem.get(3).unwrap_or(0)
+    if digit >= 0x31 && digit <= 0x39 {
+      return Some("reserved device name")
+    }
+  }
   None
 }
 
@@ -166,6 +183,8 @@ pub fn parse_index(
   enforce_limit("range bytes", size, budget.max_range_bytes)
   enforce_limit("total bytes", size, budget.max_total_bytes)
   let bytes = read_exact(source, 0UL, size)
-  let text = @utf8.decode(bytes[:]) catch { _ => raise Utf8 }
+  // An index is a standalone JSON document, so a leading byte order mark is
+  // dropped instead of being treated as content.
+  let text = @utf8.decode(bytes[:], ignore_bom=true) catch { _ => raise Utf8 }
   parse_index_text(text, limits)
 }

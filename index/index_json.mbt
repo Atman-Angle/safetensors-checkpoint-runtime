@@ -208,9 +208,15 @@ fn IndexParser::skip_value(
       }
       self.position += 1
       if !self.take(0x7d) {
+        let seen = Map([])
         while true {
           self.skip_whitespace()
-          self.string() |> ignore
+          let position = self.position
+          let key = self.string()
+          if seen.contains(key) {
+            raise DuplicateKey(position~, key~)
+          }
+          seen[key] = true
           self.expect(0x3a, "expected ':' after an object key")
           self.skip_value(depth + 1)
           if self.take(0x7d) {
@@ -322,6 +328,7 @@ fn parse_index_text(
   limits : IndexLimits,
 ) -> ShardIndex raise IndexError {
   let parser = { text, position: 0, }
+  parser.skip_whitespace()
   if parser.peek() != 0x7b {
     raise InvalidIndex(field="index", reason="index must begin with '{'")
   }
@@ -349,13 +356,12 @@ fn parse_index_text(
       parser.expect(0x2c, "expected ',' between index fields")
     }
   }
-  while parser.peek() == 0x20 {
-    parser.position += 1
-  }
+  // A standalone JSON document may be padded with insignificant whitespace.
+  parser.skip_whitespace()
   if parser.position != text.length() {
     raise Json(
       position=parser.position,
-      reason="expected only space padding after the index",
+      reason="trailing content after the index",
     )
   }
   guard total_size is Some(total_size) else {

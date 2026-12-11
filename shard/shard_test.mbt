@@ -12,21 +12,39 @@ fn checkpoint_bytes(header : Bytes, payload : Bytes) -> Bytes {
 }
 
 ///|
+fn shard_one_header() -> Bytes {
+  b"{\"alpha\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,8]}," +
+  b"\"beta\":{\"dtype\":\"U8\",\"shape\":[3],\"data_offsets\":[8,11]}}"
+}
+
+///|
 fn shard_one() -> Bytes {
   checkpoint_bytes(
-    b"{\"alpha\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,8]}," +
-    b"\"beta\":{\"dtype\":\"U8\",\"shape\":[3],\"data_offsets\":[8,11]}}",
+    shard_one_header(),
     b"\x00\x00\x80\x3f\x00\x00\x00\x40\x11\x22\x33",
   )
 }
 
 ///|
+fn shard_two_header() -> Bytes {
+  b"{\"gamma\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}," +
+  b"\"delta\":{\"dtype\":\"I16\",\"shape\":[2],\"data_offsets\":[4,8]}}"
+}
+
+///|
 fn shard_two() -> Bytes {
-  checkpoint_bytes(
-    b"{\"gamma\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}," +
-    b"\"delta\":{\"dtype\":\"I16\",\"shape\":[2],\"data_offsets\":[4,8]}}",
-    b"\x00\x00\xa0\x3f\x01\x00\x02\x00",
-  )
+  checkpoint_bytes(shard_two_header(), b"\x00\x00\xa0\x3f\x01\x00\x02\x00")
+}
+
+///|
+// The absolute offset of the payload section, derived from the header length.
+fn shard_two_data_offset() -> UInt64 {
+  8UL + shard_two_header().length().to_uint64()
+}
+
+///|
+fn shard_one_data_offset() -> UInt64 {
+  8UL + shard_one_header().length().to_uint64()
 }
 
 ///|
@@ -189,7 +207,7 @@ test "D-01 locates a named tensor in its shard and reads its payload" {
   ]
   assert_eq(index_source.reads(), expected_index_read)
   let two = resolver.shards.get(shard_two_name).unwrap()
-  let data_offset = shard_two().length().to_uint64() - 8UL
+  let data_offset = shard_two_data_offset()
   let expected_two : Array[@testsupport.RangeRead] = [
     { offset: 0UL, requested: 8UL, returned: 8UL, },
     { offset: 8UL, requested: data_offset - 8UL, returned: data_offset - 8UL, },
@@ -406,7 +424,7 @@ test "D-06 full check traverses every mapping and opens every shard" {
 
 ///|
 test "D-06 charges the shard header to the same operation budget" {
-  let data_offset = shard_two().length().to_uint64() - 8UL
+  let data_offset = shard_two_data_offset()
   let resolver = TestResolver::new(two_shards())
   let checkpoint = open_valid(resolver)
   let exact = checkpoint.read_raw("gamma", budget={
@@ -459,10 +477,76 @@ test "D-06 charges the shard header to the same operation budget" {
       @shard.ShardFormat(
         shard=format_shard,
         tensor="gamma",
-        error=@format.Limit(resource="total bytes", ..),
+        error=@format.Limit(
+          resource="total bytes",
+          actual=8UL,
+          maximum=4UL,
+          tensor=None,
+        ),
       ),
     ) else {
     fail("expected the shard header to exceed the budget")
   }
   assert_eq(format_shard, shard_two_name)
+  assert_eq(starved.opened, [])
+}
+
+///|
+test "D-06 does not open a shard whose header cannot fit the budget" {
+  let resolver = TestResolver::new(two_shards())
+  let checkpoint = open_valid(resolver)
+  let failed = Ok(
+    checkpoint.read_raw("gamma", budget={
+      max_range_bytes: 7UL,
+      max_total_bytes: 1_000UL,
+    }),
+  ) catch {
+    error => Err(error)
+  }
+  guard failed
+    is Err(
+      @shard.ShardFormat(
+        shard=found_shard,
+        tensor="gamma",
+        error=@format.Limit(
+          resource="range bytes",
+          actual=8UL,
+          maximum=7UL,
+          tensor=None,
+        ),
+      ),
+    ) else {
+    fail("expected a range budget rejection before opening")
+  }
+  assert_eq(found_shard, shard_two_name)
+  assert_eq(resolver.opened, [])
+
+  let second = TestResolver::new(two_shards())
+  let checkpoint = open_valid(second)
+  let one_offset = shard_one_data_offset()
+  let failed_check = Ok(
+    checkpoint.check_consistency(budget={
+      max_range_bytes: one_offset,
+      max_total_bytes: one_offset + 7UL,
+    }),
+  ) catch {
+    error => Err(error)
+  }
+  guard failed_check
+    is Err(
+      @shard.ShardFormat(
+        shard=check_shard,
+        tensor="gamma",
+        error=@format.Limit(
+          resource="total bytes",
+          actual=8UL,
+          maximum=7UL,
+          tensor=None,
+        ),
+      ),
+    ) else {
+    fail("expected the second shard to be rejected before opening")
+  }
+  assert_eq(check_shard, shard_two_name)
+  assert_eq(second.opened, [shard_one_name])
 }

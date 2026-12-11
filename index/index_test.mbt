@@ -142,6 +142,12 @@ test "D-03 rejects absolute paths, drive letters, traversal and separators" {
       ("nested/model.safetensors", "path separator"),
       ("model.safetensors:stream", "colon in shard name"),
       ("", "empty shard name"),
+      ("model.safetensors.", "trailing dot or space in shard name"),
+      ("model.safetensors ", "trailing dot or space in shard name"),
+      ("NUL", "reserved device name"),
+      ("con.safetensors", "reserved device name"),
+      ("COM1", "reserved device name"),
+      ("lpt9.bin", "reserved device name"),
     ] {
     guard parse_result(index_with_shard(shard))
       is Err(
@@ -157,6 +163,39 @@ test "D-03 rejects absolute paths, drive letters, traversal and separators" {
   }
   assert_true(
     parse_result(index_with_shard("model-00001-of-00002.safetensors")) is Ok(_),
+  )
+  for accepted in ["com0.safetensors", "console.safetensors", "model.v2.bin"] {
+    assert_true(parse_result(index_with_shard(accepted)) is Ok(_))
+  }
+}
+
+///|
+test "D-01 accepts padded, pretty-printed and byte-order-marked indexes" {
+  for
+    bytes in [
+      b"{\"metadata\":{\"total_size\":8},\"weight_map\":{}}\n", b"{\"metadata\":{\"total_size\":8},\"weight_map\":{}}\r\n",
+      b"\n\t {\"metadata\":{\"total_size\":8},\"weight_map\":{}}  \n", b"\xef\xbb\xbf{\"metadata\":{\"total_size\":8},\"weight_map\":{}}",
+      b"{\n  \"metadata\": {\n    \"total_size\": 8\n  },\n  \"weight_map\": {}\n}\n",
+    ] {
+    guard parse_result(bytes) is Ok(index) else {
+      fail("expected a valid index")
+    }
+    assert_eq(index.total_size(), 8UL)
+  }
+  assert_true(
+    parse_result(b"{\"metadata\":{\"total_size\":8},\"weight_map\":{}} x")
+    is Err(@index.Json(..)),
+  )
+}
+
+///|
+test "D-02 rejects duplicate keys inside discarded metadata values" {
+  assert_true(
+    parse_result(
+      b"{\"metadata\":{\"total_size\":8,\"origin\":{\"k\":1,\"k\":2}}," +
+      b"\"weight_map\":{}}",
+    )
+    is Err(@index.DuplicateKey(key="k", ..)),
   )
 }
 

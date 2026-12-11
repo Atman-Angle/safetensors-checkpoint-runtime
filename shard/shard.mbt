@@ -2,6 +2,10 @@
 let max_uint64 : UInt64 = 0xffff_ffff_ffff_ffffUL
 
 ///|
+// The fixed length prefix every shard header starts with.
+let prefix_bytes : UInt64 = 8UL
+
+///|
 /// Why a resolver could not open a shard.
 #derive(Eq, @debug.Debug)
 pub(all) suberror ResolveError {
@@ -74,6 +78,33 @@ fn ShardedCheckpoint::shard_checkpoint(
   if self.shards.get(shard) is Some(checkpoint) {
     return (checkpoint, consumed)
   }
+  // A shard header starts with the fixed prefix. Reject an exhausted budget
+  // before asking the resolver to open a shard that cannot be read.
+  let remaining_total = budget.max_total_bytes - consumed
+  if budget.max_range_bytes < prefix_bytes {
+    raise ShardFormat(
+      shard~,
+      tensor~,
+      error=@format.Limit(
+        resource="range bytes",
+        actual=prefix_bytes,
+        maximum=budget.max_range_bytes,
+        tensor=None,
+      ),
+    )
+  }
+  if remaining_total < prefix_bytes {
+    raise ShardFormat(
+      shard~,
+      tensor~,
+      error=@format.Limit(
+        resource="total bytes",
+        actual=prefix_bytes,
+        maximum=remaining_total,
+        tensor=None,
+      ),
+    )
+  }
   let source = match self.resolver.open_shard(shard) {
     Ok(source) => source
     Err(Missing(_)) => raise Index(@index.MissingShard(tensor~, shard~))
@@ -82,7 +113,7 @@ fn ShardedCheckpoint::shard_checkpoint(
   }
   let remaining : @format.ReadBudget = {
     max_range_bytes: budget.max_range_bytes,
-    max_total_bytes: budget.max_total_bytes - consumed,
+    max_total_bytes: remaining_total,
   }
   let checkpoint = @runtime.Checkpoint::open(
     source,
