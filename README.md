@@ -146,17 +146,27 @@ budgets raise structured `IndexError`s.
 Every shard name is validated while parsing. Absolute paths, drive letters,
 path separators, colons, control characters, empty names, `.`, `..`, names
 ending in a dot or space, and Windows reserved device names raise
-`UnsafeShardName` before any shard is opened.
+`UnsafeShardName` before any shard is opened. Reserved names include `CONIN$`,
+`CONOUT$`, and `COM` or `LPT` followed by `¹`, `²`, or `³`, with or without an
+extension.
 
-`shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~)`
+`shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~, cache_limits~)`
 binds the validated index to a `ShardResolver`. The resolver receives only
 validated plain file names and returns an independent `ByteSource` for each
-shard. `tensor(name, budget~)` and `read_raw(name, budget~)` open only the
-shard that holds the tensor and cache its validated header, so a second tensor
-in the same shard reuses that metadata. A shard whose header cannot fit the
-remaining budget is rejected before the resolver is called. The operation
-budget covers the shard header opened by the call and the payload, so a budget
-error reports the remaining allowance rather than the declared total.
+shard. Bind the resolver to the same immutable checkpoint revision as the
+index so that lazy and repeated opens agree. `tensor(name, budget~)` and
+`read_raw(name, budget~)` open only the shard that holds the tensor. Before
+calling the resolver, an uncached open requires a range budget of at least 8
+bytes and a remaining total budget of at least 10 bytes. The runtime checks
+the exact header length after reading the prefix. The operation budget covers
+newly read shard headers and payload, and budget errors report the remaining
+allowance.
+
+Named reads reuse cached headers and their source snapshots. The default cache
+retains up to 32 shards and 256 MiB of combined logical file size. Callers may
+adjust either limit through `cache_limits~`. A shard that exceeds the remaining
+cache capacity is used for the current call and opened again on future calls.
+Its header is charged to each call that opens it.
 
 Shard metadata is cached under the validated index name. Names are not folded
 to a common case, because that would merge two distinct files on a
@@ -164,12 +174,19 @@ case-sensitive file system; a case-insensitive file system can therefore open
 one physical file twice, which `check_consistency` reports as a shard mismatch
 when both names appear in the index.
 
-`check_consistency(budget~)` traverses every mapping and opens every distinct
-shard. It fails when a mapped tensor is missing from its shard header, when a
-shard header declares a tensor that the index does not map to that shard, when
-a mapped shard cannot be opened, or when the declared `total_size` differs from
-the sum of the mapped tensors' payload bytes. It returns the shard count, the
-tensor count, and the computed total.
+`check_consistency(budget~)` traverses every mapping and checks shards one at a
+time. It reuses existing cache entries and releases any temporary source after
+checking its shard. It fails when a mapped tensor is missing from its shard
+header, when a shard header declares a tensor that the index does not map to
+that shard, when a mapped shard cannot be opened, or when the declared
+`total_size` differs from the sum of the mapped tensors' payload bytes. It
+returns the shard count, the tensor count, and the computed total. Some Hugging
+Face exports of tensor views report backing storage bytes in `total_size`.
+For these exports, call
+`check_consistency(allow_larger_declared_total=true)`. This accepts a declared
+total greater than the actual payload bytes. The report still gives the
+actual total. Smaller declarations and missing or inconsistent shard mappings
+still fail. Calls without this option require an exact match.
 
 ## License
 

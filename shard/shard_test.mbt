@@ -83,8 +83,10 @@ fn index_with_mismatch() -> Bytes {
 }
 
 ///|
-fn index_with_wrong_total() -> Bytes {
-  b"{\"metadata\":{\"total_size\":20},\"weight_map\":{" +
+fn index_with_total(total : UInt64) -> Bytes {
+  b"{\"metadata\":{\"total_size\":" +
+  @utf8.encode(total.to_string()) +
+  b"},\"weight_map\":{" +
   b"\"alpha\":\"model-00001-of-00002.safetensors\"," +
   b"\"beta\":\"model-00001-of-00002.safetensors\"," +
   b"\"gamma\":\"model-00002-of-00002.safetensors\"," +
@@ -300,6 +302,12 @@ test "D-03 rejects unsafe shard names before opening any shard" {
       ("..\\escape.safetensors", "path separator"),
       ("..", "path traversal"),
       ("", "empty shard name"),
+      ("CoM¹.safetensors", "reserved device name"),
+      ("LPT².safetensors", "reserved device name"),
+      ("com³", "reserved device name"),
+      ("CONIN$", "reserved device name"),
+      ("conout$.safetensors", "reserved device name"),
+      ("NUL .safetensors", "reserved device name"),
     ] {
     let resolver = TestResolver::new(two_shards())
     guard open_result(index_with_shard(shard), resolver)
@@ -375,7 +383,7 @@ test "D-04 fails when a shard declares a tensor mapped to another shard" {
 ///|
 test "D-05 compares the declared total with the mapped payload bytes" {
   let resolver = TestResolver::new(two_shards())
-  guard open_result(index_with_wrong_total(), resolver) is Ok(checkpoint) else {
+  guard open_result(index_with_total(20UL), resolver) is Ok(checkpoint) else {
     fail("expected a valid index")
   }
   let failed = Ok(checkpoint.check_consistency()) catch { error => Err(error) }
@@ -389,6 +397,50 @@ test "D-05 compares the declared total with the mapped payload bytes" {
   assert_eq(report.shards, 2UL)
   assert_eq(report.tensors, 4UL)
   assert_eq(report.total_size, 19UL)
+}
+
+///|
+test "D-05 compatibility accepts only larger declared totals" {
+  let resolver = TestResolver::new(two_shards())
+  guard open_result(index_with_total(20UL), resolver) is Ok(checkpoint) else {
+    fail("expected a valid index")
+  }
+  let report = checkpoint.check_consistency(allow_larger_declared_total=true)
+  assert_eq(
+    (report.shards, report.tensors, report.total_size),
+    (2UL, 4UL, 19UL),
+  )
+  for _, source in resolver.shards {
+    assert_eq(source.reads().length(), 2)
+  }
+  guard open_result(index_with_total(18UL), resolver) is Ok(checkpoint) else {
+    fail("expected a valid index")
+  }
+  let failed = Ok(
+    checkpoint.check_consistency(allow_larger_declared_total=true),
+  ) catch {
+    error => Err(error)
+  }
+  assert_true(
+    failed
+    is Err(@shard.Index(@index.TotalSizeMismatch(declared=18UL, actual=19UL))),
+  )
+}
+
+///|
+test "D-05 compatibility still rejects incomplete shard mappings" {
+  let resolver = TestResolver::new(two_shards())
+  guard open_result(index_without_delta(), resolver) is Ok(checkpoint) else {
+    fail("expected a valid index")
+  }
+  let failed = Ok(
+    checkpoint.check_consistency(allow_larger_declared_total=true),
+  ) catch {
+    error => Err(error)
+  }
+  assert_true(
+    failed is Err(@shard.Index(@index.MissingFromIndex(tensor="delta", ..))),
+  )
 }
 
 ///|
@@ -410,7 +462,14 @@ test "D-06 opens only the required shard and caches its metadata" {
 ///|
 test "D-06 full check traverses every mapping and opens every shard" {
   let resolver = TestResolver::new(two_shards())
-  let checkpoint = open_valid(resolver)
+  let index = b"{\"metadata\":{\"total_size\":19},\"weight_map\":{" +
+    b"\"alpha\":\"model-00001-of-00002.safetensors\"," +
+    b"\"gamma\":\"model-00002-of-00002.safetensors\"," +
+    b"\"beta\":\"model-00001-of-00002.safetensors\"," +
+    b"\"delta\":\"model-00002-of-00002.safetensors\"}}"
+  guard open_result(index, resolver) is Ok(checkpoint) else {
+    fail("expected a valid index with interleaved shard mappings")
+  }
   assert_eq(resolver.opened, [])
   let report = checkpoint.check_consistency()
   assert_eq(resolver.opened, [shard_one_name, shard_two_name])
@@ -420,6 +479,9 @@ test "D-06 full check traverses every mapping and opens every shard" {
   let two = resolver.shards.get(shard_two_name).unwrap()
   assert_eq(one.reads().length(), 2)
   assert_eq(two.reads().length(), 2)
+  // The full check must not fill the cache used by later named reads.
+  let _ = checkpoint.tensor("alpha")
+  assert_eq(resolver.opened, [shard_one_name, shard_two_name, shard_one_name])
 }
 
 ///|
@@ -479,7 +541,7 @@ test "D-06 charges the shard header to the same operation budget" {
         tensor="gamma",
         error=@format.Limit(
           resource="total bytes",
-          actual=8UL,
+          actual=10UL,
           maximum=4UL,
           tensor=None,
         ),
@@ -539,7 +601,7 @@ test "D-06 does not open a shard whose header cannot fit the budget" {
         tensor="gamma",
         error=@format.Limit(
           resource="total bytes",
-          actual=8UL,
+          actual=10UL,
           maximum=7UL,
           tensor=None,
         ),
@@ -549,4 +611,110 @@ test "D-06 does not open a shard whose header cannot fit the budget" {
   }
   assert_eq(check_shard, shard_two_name)
   assert_eq(second.opened, [shard_one_name])
+}
+
+///|
+test "D-06 rejects totals below the smallest shard header before resolution" {
+  for allowance in [8UL, 9UL] {
+    let resolver = TestResolver::new(two_shards())
+    let checkpoint = open_valid(resolver)
+    let failed = Ok(
+      checkpoint.tensor("gamma", budget={
+        max_range_bytes: 1000UL,
+        max_total_bytes: allowance,
+      }),
+    ) catch {
+      error => Err(error)
+    }
+    assert_eq(resolver.opened, [])
+    guard failed
+      is Err(
+        @shard.ShardFormat(
+          error=@format.Limit(resource="total bytes", actual=10UL, maximum~, ..),
+          ..
+        ),
+      ) else {
+      fail("expected rejection before reading the prefix")
+    }
+    assert_eq(maximum, allowance)
+    assert_eq(resolver.shards[shard_two_name].reads(), [])
+  }
+}
+
+///|
+test "D-06 failed consistency checks release the shards opened by each attempt" {
+  let resolver = TestResolver::new(two_shards())
+  let checkpoint = open_valid(resolver)
+  let allowance = shard_one_data_offset().max(shard_two_data_offset())
+  let budget : @format.ReadBudget = {
+    max_range_bytes: allowance,
+    max_total_bytes: allowance,
+  }
+  for _ in 0..<2 {
+    let failed = Ok(checkpoint.check_consistency(budget~)) catch {
+      error => Err(error)
+    }
+    assert_true(failed is Err(@shard.ShardFormat(error=@format.Limit(..), ..)))
+  }
+  assert_eq(resolver.opened, [shard_one_name, shard_one_name])
+  assert_eq(resolver.shards[shard_one_name].reads().length(), 4)
+  assert_eq(resolver.shards[shard_two_name].reads(), [])
+}
+
+///|
+test "D-06 named reads keep working when either shard cache limit is reached" {
+  let one_size = shard_one().length().to_uint64()
+  let two_size = shard_two().length().to_uint64()
+  let limits_to_test : Array[@shard.ShardCacheLimits] = [
+    { max_shards: 1UL, max_total_file_bytes: one_size + two_size, },
+    { max_shards: 2UL, max_total_file_bytes: one_size + two_size - 1UL, },
+  ]
+  for limits in limits_to_test {
+    let resolver = TestResolver::new(two_shards())
+    let checkpoint = @shard.ShardedCheckpoint::open(
+      @source.BytesSource::new(index_valid()),
+      resolver,
+      cache_limits=limits,
+    )
+    let _ = checkpoint.tensor("alpha")
+    assert_eq(checkpoint.read_raw("gamma"), b"\x00\x00\xa0\x3f")
+    assert_eq(
+      checkpoint.read_raw("alpha", budget={
+        max_range_bytes: 8UL,
+        max_total_bytes: 8UL,
+      }),
+      b"\x00\x00\x80\x3f\x00\x00\x00\x40",
+    )
+    assert_eq(checkpoint.read_raw("delta"), b"\x01\x00\x02\x00")
+    assert_eq(resolver.opened, [shard_one_name, shard_two_name, shard_two_name])
+
+    let report = checkpoint.check_consistency(budget={
+      max_range_bytes: shard_two_data_offset() - 8UL,
+      max_total_bytes: shard_two_data_offset(),
+    })
+    assert_eq(
+      (report.shards, report.tensors, report.total_size),
+      (2UL, 4UL, 19UL),
+    )
+    assert_eq(resolver.opened, [
+      shard_one_name, shard_two_name, shard_two_name, shard_two_name,
+    ])
+  }
+}
+
+///|
+test "D-06 cache admits a shard that exactly fits the combined file size limit" {
+  let one_size = shard_one().length().to_uint64()
+  let resolver = TestResolver::new(two_shards())
+  let checkpoint = @shard.ShardedCheckpoint::open(
+    @source.BytesSource::new(index_valid()),
+    resolver,
+    cache_limits={ max_shards: 2UL, max_total_file_bytes: one_size, },
+  )
+  let _ = checkpoint.tensor("alpha")
+  let _ = checkpoint.tensor("beta", budget={
+    max_range_bytes: 0UL,
+    max_total_bytes: 0UL,
+  })
+  assert_eq(resolver.opened, [shard_one_name])
 }

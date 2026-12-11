@@ -6,6 +6,10 @@ let max_uint64 : UInt64 = 0xffff_ffff_ffff_ffffUL
 let prefix_bytes : UInt64 = 8UL
 
 ///|
+// The smallest JSON header is an empty object, in addition to the prefix.
+let min_header_bytes : UInt64 = prefix_bytes + 2UL
+
+///|
 /// Why a resolver could not open a shard.
 #derive(Eq, @debug.Debug)
 pub(all) suberror ResolveError {
@@ -15,7 +19,8 @@ pub(all) suberror ResolveError {
 
 ///|
 /// Opens a validated shard name as an independent source. The name is always
-/// a plain file name that passed the index name checks.
+/// a plain file name that passed the index name checks. Resolve all names and
+/// repeated opens against the same checkpoint revision as the index.
 pub(open) trait ShardResolver {
   fn open_shard(Self, String) -> Result[&@source.ByteSource, ResolveError]
 }
@@ -41,13 +46,28 @@ pub struct ConsistencyReport {
 }
 
 ///|
+/// Bounds the number and combined logical file size of cached shard sources.
+/// A checkpoint can still read a shard that does not fit in the cache.
+pub(all) struct ShardCacheLimits {
+  max_shards : UInt64
+  max_total_file_bytes : UInt64
+}
+
+///|
+pub fn ShardCacheLimits::default() -> ShardCacheLimits {
+  { max_shards: 32UL, max_total_file_bytes: 256UL * 1024UL * 1024UL, }
+}
+
+///|
 /// A validated index bound to a resolver. Shard headers are opened on demand
-/// and cached as metadata only.
+/// and may be cached with the source snapshot used to validate them.
 pub struct ShardedCheckpoint {
   index : @index.ShardIndex
   priv resolver : &ShardResolver
   priv limits : @format.Limits
   priv shards : Map[String, @runtime.Checkpoint]
+  priv cache_limits : ShardCacheLimits
+  priv mut cached_file_bytes : UInt64
 }
 
 ///|
@@ -58,29 +78,29 @@ pub fn ShardedCheckpoint::open(
   limits~ : @format.Limits = @format.Limits::default(),
   index_limits~ : @index.IndexLimits = @index.IndexLimits::default(),
   budget~ : @format.ReadBudget = @format.ReadBudget::default(),
+  cache_limits~ : ShardCacheLimits = ShardCacheLimits::default(),
 ) -> ShardedCheckpoint raise ShardError {
   let index = @index.parse_index(index_source, limits=index_limits, budget~) catch {
     error => raise Index(error)
   }
-  { index, resolver, limits, shards: Map([]), }
+  {
+    index,
+    resolver,
+    limits,
+    shards: Map([]),
+    cache_limits,
+    cached_file_bytes: 0UL,
+  }
 }
 
 ///|
-/// Returns the cached shard metadata, opening and validating the shard on
-/// first use. The returned counter is the budget consumed by this operation.
-fn ShardedCheckpoint::shard_checkpoint(
+fn ShardedCheckpoint::open_shard(
   self : ShardedCheckpoint,
   tensor : String,
   shard : String,
   budget : @format.ReadBudget,
-  consumed : UInt64,
-) -> (@runtime.Checkpoint, UInt64) raise ShardError {
-  if self.shards.get(shard) is Some(checkpoint) {
-    return (checkpoint, consumed)
-  }
-  // A shard header starts with the fixed prefix. Reject an exhausted budget
-  // before asking the resolver to open a shard that cannot be read.
-  let remaining_total = budget.max_total_bytes - consumed
+) -> @runtime.Checkpoint raise ShardError {
+  // Reject budgets that cannot fit even the smallest header before resolving.
   if budget.max_range_bytes < prefix_bytes {
     raise ShardFormat(
       shard~,
@@ -93,14 +113,14 @@ fn ShardedCheckpoint::shard_checkpoint(
       ),
     )
   }
-  if remaining_total < prefix_bytes {
+  if budget.max_total_bytes < min_header_bytes {
     raise ShardFormat(
       shard~,
       tensor~,
       error=@format.Limit(
         resource="total bytes",
-        actual=prefix_bytes,
-        maximum=remaining_total,
+        actual=min_header_bytes,
+        maximum=budget.max_total_bytes,
         tensor=None,
       ),
     )
@@ -111,20 +131,33 @@ fn ShardedCheckpoint::shard_checkpoint(
     Err(Failed(reason~, ..)) =>
       raise Index(@index.UnresolvedShard(tensor~, shard~, reason~))
   }
-  let remaining : @format.ReadBudget = {
-    max_range_bytes: budget.max_range_bytes,
-    max_total_bytes: remaining_total,
-  }
-  let checkpoint = @runtime.Checkpoint::open(
-    source,
-    limits=self.limits,
-    budget=remaining,
-  ) catch {
+  @runtime.Checkpoint::open(source, limits=self.limits, budget~) catch {
     error => raise ShardFormat(shard~, tensor~, error~)
   }
-  self.shards[shard] = checkpoint
-  // Opening a checkpoint requests exactly its prefix and header.
-  (checkpoint, consumed + checkpoint.header.layout.data_offset)
+}
+
+///|
+/// Returns the shard and the header bytes read for this call.
+fn ShardedCheckpoint::shard_checkpoint(
+  self : ShardedCheckpoint,
+  tensor : String,
+  shard : String,
+  budget : @format.ReadBudget,
+) -> (@runtime.Checkpoint, UInt64) raise ShardError {
+  if self.shards.get(shard) is Some(checkpoint) {
+    return (checkpoint, 0UL)
+  }
+  let checkpoint = self.open_shard(tensor, shard, budget)
+  let layout = checkpoint.header.layout
+  // A source can own the entire file, even when only its header was read.
+  if !self.shards.contains(shard) &&
+    self.shards.length().to_uint64() < self.cache_limits.max_shards &&
+    layout.file_size <=
+    self.cache_limits.max_total_file_bytes - self.cached_file_bytes {
+    self.shards[shard] = checkpoint
+    self.cached_file_bytes += layout.file_size
+  }
+  (checkpoint, layout.data_offset)
 }
 
 ///|
@@ -137,7 +170,7 @@ pub fn ShardedCheckpoint::tensor(
   guard self.index.shard_of(name) is Some(shard) else {
     raise TensorNotFound(tensor=name)
   }
-  let (checkpoint, _) = self.shard_checkpoint(name, shard, budget, 0UL)
+  let (checkpoint, _) = self.shard_checkpoint(name, shard, budget)
   guard checkpoint.header.tensor(name) is Some(spec) else {
     raise Index(@index.MissingFromShard(tensor=name, shard~))
   }
@@ -155,7 +188,7 @@ pub fn ShardedCheckpoint::read_raw(
   guard self.index.shard_of(name) is Some(shard) else {
     raise TensorNotFound(tensor=name)
   }
-  let (checkpoint, consumed) = self.shard_checkpoint(name, shard, budget, 0UL)
+  let (checkpoint, consumed) = self.shard_checkpoint(name, shard, budget)
   guard checkpoint.header.tensor(name) is Some(_) else {
     raise Index(@index.MissingFromShard(tensor=name, shard~))
   }
@@ -171,35 +204,50 @@ pub fn ShardedCheckpoint::read_raw(
 ///|
 /// Traverses every mapping, checks the index against the shard headers in
 /// both directions, and compares the declared total_size with the payload
-/// bytes of all mapped tensors. Opens every distinct shard.
+/// bytes of all mapped tensors. Uncached sources are used one shard at a time.
+/// Opt in to larger declarations for exporters that count backing storage.
+/// The report always contains the actual payload byte count.
 pub fn ShardedCheckpoint::check_consistency(
   self : ShardedCheckpoint,
   budget~ : @format.ReadBudget = @format.ReadBudget::default(),
+  allow_larger_declared_total~ : Bool = false,
 ) -> ConsistencyReport raise ShardError {
-  let mut consumed = 0UL
-  let mut total = 0UL
-  let mut tensors = 0UL
+  let by_shard : Map[String, Array[String]] = Map([])
   for entry in self.index.iter_entries() {
     let (tensor, shard) = entry
-    let (checkpoint, updated) = self.shard_checkpoint(
-      tensor, shard, budget, consumed,
-    )
-    consumed = updated
-    guard checkpoint.header.tensor(tensor) is Some(spec) else {
-      raise Index(@index.MissingFromShard(tensor~, shard~))
+    match by_shard.get(shard) {
+      Some(names) => names.push(tensor)
+      None => by_shard[shard] = [tensor]
     }
-    if spec.byte_length > max_uint64 - total {
-      raise Index(
-        @index.InvalidIndex(
-          field="total_size",
-          reason="sum of mapped payload bytes exceeds UInt64",
-        ),
-      )
-    }
-    total += spec.byte_length
-    tensors += 1UL
   }
-  for shard, checkpoint in self.shards {
+  let mut consumed = 0UL
+  let mut total = 0UL
+  for shard, names in by_shard {
+    let checkpoint = match self.shards.get(shard) {
+      Some(checkpoint) => checkpoint
+      None => {
+        let checkpoint = self.open_shard(names[0], shard, {
+          max_range_bytes: budget.max_range_bytes,
+          max_total_bytes: budget.max_total_bytes - consumed,
+        })
+        consumed += checkpoint.header.layout.data_offset
+        checkpoint
+      }
+    }
+    for tensor in names {
+      guard checkpoint.header.tensor(tensor) is Some(spec) else {
+        raise Index(@index.MissingFromShard(tensor~, shard~))
+      }
+      if spec.byte_length > max_uint64 - total {
+        raise Index(
+          @index.InvalidIndex(
+            field="total_size",
+            reason="sum of mapped payload bytes exceeds UInt64",
+          ),
+        )
+      }
+      total += spec.byte_length
+    }
     for spec in checkpoint.header.iter_tensors() {
       match self.index.shard_of(spec.name) {
         None => raise Index(@index.MissingFromIndex(tensor=spec.name, shard~))
@@ -211,10 +259,13 @@ pub fn ShardedCheckpoint::check_consistency(
       }
     }
   }
-  if total != self.index.total_size() {
-    raise Index(
-      @index.TotalSizeMismatch(declared=self.index.total_size(), actual=total),
-    )
+  let declared = self.index.total_size()
+  if declared < total || (declared > total && !allow_larger_declared_total) {
+    raise Index(@index.TotalSizeMismatch(declared~, actual=total))
   }
-  { shards: self.shards.length().to_uint64(), tensors, total_size: total, }
+  {
+    shards: by_shard.length().to_uint64(),
+    tensors: self.index.tensor_count(),
+    total_size: total,
+  }
 }

@@ -125,14 +125,21 @@ fn unsafe_shard_reason(name : String) -> String? {
     return Some("trailing dot or space in shard name")
   }
   let stem = name[:name.find_code_unit(0x2e).unwrap_or(length)]
+    .trim_end(chars=" ")
     .to_owned()
     .to_lower()
-  if stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" {
+  if stem == "con" ||
+    stem == "prn" ||
+    stem == "aux" ||
+    stem == "nul" ||
+    stem == "conin$" ||
+    stem == "conout$" {
     return Some("reserved device name")
   }
   if stem.length() == 4 && (stem.has_prefix("com") || stem.has_prefix("lpt")) {
     let digit = stem.get(3).unwrap_or(0)
-    if digit >= 0x31 && digit <= 0x39 {
+    // Windows also recognizes the Latin-1 superscripts ¹, ² and ³.
+    if digit is (0x31..<=0x39 | 0x00b9 | 0x00b2 | 0x00b3) {
       return Some("reserved device name")
     }
   }
