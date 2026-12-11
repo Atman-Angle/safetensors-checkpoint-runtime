@@ -15,4 +15,7 @@
 - Added single-tensor raw reads and header-order streaming with per-operation
   I/O limits and transfer statistics. Added F32, F16, and BF16 conversion into
   caller-provided buffers with NumPy reference fixtures.
+- Added Hugging Face style shard index parsing with a `ShardResolver`
+  boundary, lazy per-shard metadata, shard name safety rules, and a full
+  bidirectional consistency check over `weight_map` and `metadata.total_size`.
 '

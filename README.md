@@ -1,7 +1,7 @@
 # MoonBit SafeTensors Checkpoint Runtime
 
-A MoonBit library for reading named tensors from single-file SafeTensors
-checkpoints and decoding F32, F16, and BF16 weights.
+A MoonBit library for reading named tensors from single-file and sharded
+SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
 ## Project status
 
@@ -12,8 +12,11 @@ Metadata inspection reads zero payload bytes through the source, and a named
 read requests only the target tensor's payload range. Callers can also read
 each tensor in header order or decode supported payloads into MoonBit `Float`s.
 
-Hugging Face shard indexes, model tensor contract validation, a Native file
-adapter, and the CLI are planned.
+The sharded reader parses a Hugging Face style index, resolves a tensor name
+to one shard, and opens only that shard's header on demand.
+
+Model tensor contract validation, a Native file adapter, and the CLI are
+planned.
 
 ## Reproduce a named tensor read
 
@@ -127,6 +130,63 @@ without a decoder and `DType(UnknownDType(code))` for unrecognized codes.
 
 See the [NumPy reference fixtures](fixtures/README.md#floating-point-reference)
 for the comparison rules and reproduction commands.
+
+## Sharded checkpoints
+
+`index.parse_index(source, limits~, budget~)` reads one Hugging Face style index
+document in a single range read and returns a `ShardIndex`. `shard_of(name)`,
+`iter_entries()`, and `shard_names()` expose the weight map, and `total_size()`
+returns the declared `metadata.total_size`. The document must contain exactly
+`metadata` and `weight_map`, `metadata` must declare an unsigned `total_size`,
+and unknown metadata keys are validated and discarded. Leading and trailing
+JSON whitespace and a leading byte order mark are accepted. Duplicate keys,
+malformed JSON, unknown top-level fields, oversized documents, and exhausted
+budgets raise structured `IndexError`s.
+
+Every shard name is validated while parsing. Absolute paths, drive letters,
+path separators, colons, control characters, empty names, `.`, `..`, names
+ending in a dot or space, and Windows reserved device names raise
+`UnsafeShardName` before any shard is opened. Reserved names include `CONIN$`,
+`CONOUT$`, and `COM` or `LPT` followed by `¹`, `²`, or `³`, with or without an
+extension.
+
+`shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~, cache_limits~)`
+binds the validated index to a `ShardResolver`. The resolver receives only
+validated plain file names and returns an independent `ByteSource` for each
+shard. Bind the resolver to the same immutable checkpoint revision as the
+index so that lazy and repeated opens agree. `tensor(name, budget~)` and
+`read_raw(name, budget~)` open only the shard that holds the tensor. Before
+calling the resolver, an uncached open requires a range budget of at least 8
+bytes and a remaining total budget of at least 10 bytes. The runtime checks
+the exact header length after reading the prefix. The operation budget covers
+newly read shard headers and payload, and budget errors report the remaining
+allowance.
+
+Named reads reuse cached headers and their source snapshots. The default cache
+retains up to 32 shards and 256 MiB of combined logical file size. Callers may
+adjust either limit through `cache_limits~`. A shard that exceeds the remaining
+cache capacity is used for the current call and opened again on future calls.
+Its header is charged to each call that opens it.
+
+Shard metadata is cached under the validated index name. Names are not folded
+to a common case, because that would merge two distinct files on a
+case-sensitive file system; a case-insensitive file system can therefore open
+one physical file twice, which `check_consistency` reports as a shard mismatch
+when both names appear in the index.
+
+`check_consistency(budget~)` traverses every mapping and checks shards one at a
+time. It reuses existing cache entries and releases any temporary source after
+checking its shard. It fails when a mapped tensor is missing from its shard
+header, when a shard header declares a tensor that the index does not map to
+that shard, when a mapped shard cannot be opened, or when the declared
+`total_size` differs from the sum of the mapped tensors' payload bytes. It
+returns the shard count, the tensor count, and the computed total. Some Hugging
+Face exports of tensor views report backing storage bytes in `total_size`.
+For these exports, call
+`check_consistency(allow_larger_declared_total=true)`. This accepts a declared
+total greater than the actual payload bytes. The report still gives the
+actual total. Smaller declarations and missing or inconsistent shard mappings
+still fail. Calls without this option require an exact match.
 
 ## License
 
