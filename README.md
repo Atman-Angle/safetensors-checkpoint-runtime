@@ -1,7 +1,7 @@
 # MoonBit SafeTensors Checkpoint Runtime
 
-A MoonBit library for reading named tensors from single-file SafeTensors
-checkpoints and decoding F32, F16, and BF16 weights.
+A MoonBit library for reading named tensors from single-file and sharded
+SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
 ## Project status
 
@@ -12,8 +12,11 @@ Metadata inspection reads zero payload bytes through the source, and a named
 read requests only the target tensor's payload range. Callers can also read
 each tensor in header order or decode supported payloads into MoonBit `Float`s.
 
-Hugging Face shard indexes, model tensor contract validation, a Native file
-adapter, and the CLI are planned.
+The sharded reader parses a Hugging Face style index, resolves a tensor name
+to one shard, and opens only that shard's header on demand.
+
+Model tensor contract validation, a Native file adapter, and the CLI are
+planned.
 
 ## Reproduce a named tensor read
 
@@ -127,6 +130,36 @@ without a decoder and `DType(UnknownDType(code))` for unrecognized codes.
 
 See the [NumPy reference fixtures](fixtures/README.md#floating-point-reference)
 for the comparison rules and reproduction commands.
+
+## Sharded checkpoints
+
+`index.parse_index(source, limits~, budget~)` reads one Hugging Face style index
+document in a single range read and returns a `ShardIndex` that exposes the
+`weight_map`, the declared `metadata.total_size`, and the distinct shard names
+in index order. The document must contain exactly `metadata` and `weight_map`,
+`metadata` must declare an unsigned `total_size`, and unknown metadata keys are
+validated and discarded. Duplicate keys, malformed JSON, unknown top-level
+fields, oversized documents, and exhausted budgets raise structured
+`IndexError`s.
+
+Every shard name is validated while parsing. Absolute paths, drive letters,
+path separators, colons, control characters, empty names, `.`, and `..` raise
+`UnsafeShardName` before any shard is opened.
+
+`shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~)`
+binds the validated index to a `ShardResolver`. The resolver receives only
+validated plain file names and returns an independent `ByteSource` for each
+shard. `tensor(name, budget~)` and `read_raw(name, budget~)` open only the
+shard that holds the tensor and cache its validated header, so a second tensor
+in the same shard reuses that metadata. The operation budget covers the shard
+header opened by the call and the payload.
+
+`check_consistency(budget~)` traverses every mapping and opens every distinct
+shard. It fails when a mapped tensor is missing from its shard header, when a
+shard header declares a tensor that the index does not map to that shard, when
+a mapped shard cannot be opened, or when the declared `total_size` differs from
+the sum of the mapped tensors' payload bytes. It returns the shard count, the
+tensor count, and the computed total.
 
 ## License
 
