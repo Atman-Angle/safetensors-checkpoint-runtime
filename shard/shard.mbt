@@ -212,6 +212,54 @@ pub fn ShardedCheckpoint::check_consistency(
   budget~ : @format.ReadBudget = @format.ReadBudget::default(),
   allow_larger_declared_total~ : Bool = false,
 ) -> ConsistencyReport raise ShardError {
+  self.visit_consistent_tensors(budget, allow_larger_declared_total, (_, _) => {
+    ()
+  })
+}
+
+///|
+/// Compares metadata while checking the index and every referenced shard header
+/// under one budget. A validation failure discards any comparison diagnostics.
+/// No tensor payload is read.
+pub fn ShardedCheckpoint::check_contract(
+  self : ShardedCheckpoint,
+  contract : @contract.Contract,
+  policy~ : @contract.ContractPolicy = AllowExtra,
+  budget~ : @format.ReadBudget = @format.ReadBudget::default(),
+  allow_larger_declared_total~ : Bool = false,
+) -> @contract.ContractReport[ShardError] {
+  @contract.check_contract_stream(
+    contract,
+    observe => {
+      let mut location : @contract.ValidationLocation? = None
+      try
+        self.visit_consistent_tensors(
+          budget,
+          allow_larger_declared_total,
+          (spec, shard) => observe(spec, Some(shard)),
+          on_total_overflow=(tensor, shard) => {
+            location = Some({ tensor, shard, })
+          },
+        )
+      catch {
+        error => Err((error, location))
+      } noraise {
+        _ => Ok(())
+      }
+    },
+    self.index.iter_entries().map(entry => (entry.0, Some(entry.1))),
+    policy~,
+  )
+}
+
+///|
+fn ShardedCheckpoint::visit_consistent_tensors(
+  self : ShardedCheckpoint,
+  budget : @format.ReadBudget,
+  allow_larger_declared_total : Bool,
+  visit : (@format.TensorSpec, String) -> Unit,
+  on_total_overflow~ : (String, String) -> Unit = (_, _) => (),
+) -> ConsistencyReport raise ShardError {
   let by_shard : Map[String, Array[String]] = Map([])
   for entry in self.index.iter_entries() {
     let (tensor, shard) = entry
@@ -239,6 +287,7 @@ pub fn ShardedCheckpoint::check_consistency(
         raise Index(@index.MissingFromShard(tensor~, shard~))
       }
       if spec.byte_length > max_uint64 - total {
+        on_total_overflow(tensor, shard)
         raise Index(
           @index.InvalidIndex(
             field="total_size",
@@ -247,6 +296,7 @@ pub fn ShardedCheckpoint::check_consistency(
         )
       }
       total += spec.byte_length
+      visit(spec, shard)
     }
     for spec in checkpoint.header.iter_tensors() {
       match self.index.shard_of(spec.name) {
@@ -268,4 +318,17 @@ pub fn ShardedCheckpoint::check_consistency(
     tensors: self.index.tensor_count(),
     total_size: total,
   }
+}
+
+///|
+/// Visits metadata in shard-scan order and validates the complete index.
+/// A later shard or total-size error can invalidate entries already visited.
+/// Consumers should publish their results only after successful completion.
+pub fn ShardedCheckpoint::inspect(
+  self : ShardedCheckpoint,
+  visit : (@format.TensorSpec, String) -> Unit,
+  budget~ : @format.ReadBudget = @format.ReadBudget::default(),
+  allow_larger_declared_total~ : Bool = false,
+) -> ConsistencyReport raise ShardError {
+  self.visit_consistent_tensors(budget, allow_larger_declared_total, visit)
 }

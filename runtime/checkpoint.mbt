@@ -52,6 +52,21 @@ pub fn Checkpoint::list_tensors(self : Checkpoint) -> Array[@format.TensorSpec] 
 }
 
 ///|
+/// Checks the metadata already validated by open, with no source reads.
+pub fn Checkpoint::check_contract(
+  self : Checkpoint,
+  contract : @contract.Contract,
+  policy~ : @contract.ContractPolicy = AllowExtra,
+) -> @contract.ContractReport[Unit] {
+  @contract.check_contract(
+    contract,
+    name => self.header.tensor(name).map(spec => (spec, None)),
+    self.header.iter_tensors().map(spec => (spec.name, None)),
+    policy~,
+  )
+}
+
+///|
 let no_reads : @source.ReadStats = {
   range_reads: 0UL,
   requested_bytes: 0UL,

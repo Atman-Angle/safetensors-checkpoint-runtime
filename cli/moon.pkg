@@ -1,0 +1,17 @@
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/contract",
+  "Atman-Angle/safetensors-checkpoint-runtime/format",
+  "Atman-Angle/safetensors-checkpoint-runtime/index",
+  "Atman-Angle/safetensors-checkpoint-runtime/native",
+  "Atman-Angle/safetensors-checkpoint-runtime/runtime",
+  "Atman-Angle/safetensors-checkpoint-runtime/shard",
+  "Atman-Angle/safetensors-checkpoint-runtime/source",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

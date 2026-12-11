@@ -1,4 +1,4 @@
-'# Changelog
+# Changelog
 
 ## Unreleased
 
@@ -18,4 +18,7 @@
 - Added Hugging Face style shard index parsing with a `ShardResolver`
   boundary, lazy per-shard metadata, shard name safety rules, and a full
   bidirectional consistency check over `weight_map` and `metadata.total_size`.
-'
+- Added structured checkpoint contracts with required tensor dtype and shape
+  checks, extra tensor policies, and shard validation diagnostics.
+- Added the Native file source, the `inspect` and `check-contract` CLI
+  commands, and reproducible Native, JavaScript, and modelhub GPT-2 acceptance.
