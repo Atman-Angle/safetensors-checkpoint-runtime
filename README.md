@@ -281,7 +281,21 @@ Byte counts, offsets, and shape dimensions use decimal strings in JSON to
 preserve UInt64 precision in JavaScript. Schema version, JSON character
 positions, and contract entry indices are numbers. `read_stats` includes
 `range_reads`, `requested_bytes`, `returned_bytes`, and `payload_bytes`.
-Stats count checkpoint metadata requests including the index if present.
+Counts cover logical nonempty ByteSource requests including the index.
+Size checks and destination capacity failures are excluded. Returned bytes
+include partial transfers reported by ShortRead or SourceChanged. Io has no
+returned count and contributes zero. These counters do not measure OS traffic.
+For each file the meter independently decodes the first eight returned bytes
+at offset zero. Every returned range contributes its overlap with the data
+area starting at 8 + header length, including repeats. The index has no payload.
+
+JSON also includes read_trace with up to 512 ranges in request order. Each
+has shard (null for the command input), absolute offset, requested and returned
+lengths as decimal strings. A truncated flag signals omitted entries (including
+shard names longer than 512 UTF-16 units). Totals continue counting. Bytes
+beyond the prefix received without a complete prefix are reported separately
+as unclassified_bytes. Require zero unclassified bytes and an untruncated
+trace before using the ranges as proof of metadata-only access.
 The separate contract file is limited to 4 MiB and each requirement to rank 64.
 
 The CLI exposes `--max-header-bytes`, `--max-index-bytes`, `--max-tensors`,

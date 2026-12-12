@@ -32,6 +32,12 @@ def invoke(cli, *args, status=0, machine=True, cwd=ROOT):
     assert report["schema_version"] == 1
     assert report["ok"] is (status == 0)
     assert report["read_stats"]["payload_bytes"] == "0"
+    trace = report["read_trace"]
+    assert not trace["truncated"] and trace["unclassified_bytes"] == "0"
+    ranges = trace["ranges"]
+    assert len(ranges) == int(report["read_stats"]["range_reads"])
+    for field in ("requested", "returned"):
+        assert sum(int(r[field]) for r in ranges) == int(report["read_stats"][field + "_bytes"])
     if status == 0:
         assert report["error"] is None
     else:
@@ -43,6 +49,27 @@ def invoke(cli, *args, status=0, machine=True, cwd=ROOT):
 def data_offset(path):
     with path.open("rb") as stream:
         return 8 + int.from_bytes(stream.read(8), "little")
+
+
+def check_ranges(report, *expected):
+    actual = report["read_trace"]["ranges"]
+    assert actual == [
+        {"shard": shard, "offset": str(start), "requested": str(n), "returned": str(n)}
+        for shard, start, n in expected
+    ], actual
+
+
+def header_ranges(path, shard=None):
+    return [(shard, 0, 8), (shard, 8, data_offset(path) - 8)]
+
+
+def metadata_ranges(path):
+    if path.suffix != ".json":
+        return header_ranges(path)
+    ranges = [(None, 0, path.stat().st_size)]
+    for shard in dict.fromkeys(json.loads(path.read_bytes())["weight_map"].values()):
+        ranges.extend(header_ranges(path.with_name(shard), shard))
+    return ranges
 
 
 def check_stats(report, *, reads, size):
@@ -77,6 +104,7 @@ def inspect(cli):
         "byte_length": "8", "element_count": "4", "shard": None,
     }
     check_stats(single_report, reads=2, size=data_offset(single))
+    check_ranges(single_report, *metadata_ranges(single))
     large = invoke(cli, "inspect", INVALID / "large_empty.safetensors")
     assert large["tensors"][0]["shape"] == ["18446744073709551615", "2", "0"]
     unknown = invoke(cli, "inspect", INVALID / "unknown_dtype.safetensors")
@@ -91,6 +119,11 @@ def inspect(cli):
     size = index.stat().st_size
     size += sum(data_offset(VALID / name) for name in ("weights-01.safetensors", "weights-02.safetensors"))
     check_stats(sharded, reads=5, size=size)
+    check_ranges(sharded, *metadata_ranges(index))
+    missing = VALID / "missing.index.json"
+    failed = invoke(cli, "inspect", missing, status=1)
+    check_ranges(failed, (None, 0, missing.stat().st_size),
+                 *header_ranges(VALID / "weights-01.safetensors", "weights-01.safetensors"))
     assert invoke(cli, "inspect", index) == sharded
     print("F-02 PASS: stable JSON schema, exact UInt64 values and sharded inventory")
 
@@ -105,6 +138,8 @@ def check_contract(cli):
                                 "extra_warnings", "extra_errors")
         }
         failed = invoke(cli, "check-contract", path, wrong, "--extra", "reject", status=1)
+        check_ranges(passed, *metadata_ranges(path))
+        check_ranges(failed, *metadata_ranges(path))
         check_error(failed, "Contract", "contract_mismatch")
         report = failed["report"]
         assert report["missing"] == [{"entry": 0, "name": "absent", "dtype": "F32", "shape": []}]
@@ -263,11 +298,13 @@ def limits(cli):
         output = invoke(cli, "inspect", single, option, limit, status=1)
         check_error(output, "Limit", "limit_exceeded")
         assert output["error"]["field"] == resource
+        check_ranges(output, *header_ranges(single)[:1 if read == 8 else 2])
         check_stats(output, reads=1 if read == 8 else 2, size=read)
     index = VALID / "model.safetensors.index.json"
     size = index.stat().st_size
     output = invoke(cli, "inspect", index, "--max-total-bytes", str(size), status=1)
     check_error(output, "Limit", "limit_exceeded")
+    check_ranges(output, (None, 0, size))
     check_stats(output, reads=1, size=size)
     assert output["error"]["shard"] == "weights-01.safetensors"
     with tempfile.TemporaryDirectory() as tmp:

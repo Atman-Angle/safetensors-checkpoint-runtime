@@ -1,0 +1,8 @@
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/native",
+  "Atman-Angle/safetensors-checkpoint-runtime/shard",
+  "Atman-Angle/safetensors-checkpoint-runtime/source",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native"
