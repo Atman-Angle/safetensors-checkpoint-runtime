@@ -15,8 +15,8 @@ each tensor in header order or decode supported payloads into MoonBit `Float`s.
 The sharded reader parses a Hugging Face style index, resolves a tensor name
 to one shard, and opens only that shard's header on demand.
 
-Model tensor contract validation, a Native file adapter, and the CLI are
-planned.
+Both readers can validate a model's tensor contract using checkpoint metadata.
+A Native file adapter and the CLI are planned.
 
 ## Reproduce a named tensor read
 
@@ -187,6 +187,48 @@ For these exports, call
 total greater than the actual payload bytes. The report still gives the
 actual total. Smaller declarations and missing or inconsistent shard mappings
 still fail. Calls without this option require an exact match.
+
+## Checkpoint contracts
+
+Build a `contract.Contract` from an array of `contract.TensorRequirement`s.
+Each requirement declares a tensor name, a `format.DType`, and an exact
+`Array[UInt64]` shape. An empty shape denotes a scalar. Repeated names are
+checked against every declaration in array order.
+
+```moonbit
+let requirements = @contract.Contract::new([
+  @contract.TensorRequirement::new("weight", @format.F32, [128UL, 64UL]),
+  @contract.TensorRequirement::new("bias", @format.F32, [128UL]),
+])
+let report = checkpoint.check_contract(requirements, policy=WarnExtra)
+```
+
+`ContractReport` exposes `missing`, `dtype_mismatches`, `shape_mismatches`,
+`extra_warnings`, and `extra_errors`. Missing tensors include the requirement
+and its zero-based position. Mismatches carry the position, expected and
+actual values, and the shard name when available. `AllowExtra` is the default.
+`WarnExtra` reports extras while allowing success. `RejectExtra` returns
+them as errors. Call `report.is_success()` to check the result.
+The outcome stays fixed if the caller consumes entries from the diagnostic
+arrays. For callers with validated metadata, `contract.check_contract`
+accepts a name lookup and an inventory and returns `ContractReport[Unit]`.
+
+`runtime.Checkpoint::check_contract` uses its open header without further
+reads. `shard.ShardedCheckpoint::check_contract` checks the index against
+every referenced shard header under one `budget~`. It reuses cached headers
+and accepts `allow_larger_declared_total~` under the same rules as
+`check_consistency`. Mapping, resolver, header, and budget failures during
+the check return the original `ShardError` in `report.validation_error`.
+If the mapped payload total overflows, `report.validation_location` identifies
+the tensor and shard that triggered it. Sharded comparison runs as headers
+are traversed and retains diagnostics for the final report. Validation
+failures discard those diagnostics. Errors from opening the checkpoint are
+returned by `open`. Both contract methods read zero tensor payload bytes.
+
+```powershell
+moon test --target native --target-dir target/moon --filter 'E-0*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'E-0*' --deny-warn
+```
 
 ## License
 
