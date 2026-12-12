@@ -3,6 +3,32 @@
 A MoonBit library for reading named tensors from single-file and sharded
 SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
+[中文使用指南](guides/usage.zh-CN.md) · [Mooncakes](https://mooncakes.io/docs/Atman-Angle/safetensors-checkpoint-runtime) · [Release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.0) · [Validation results](guides/validation.md)
+
+## Try it with a local file
+
+Run these PowerShell commands from a checkout with MoonBit and a Native
+compiler. The tiny checkpoint is included. No Python or model download is required.
+
+```powershell
+moon build cli --target native --target-dir target/moon --deny-warn
+$cli = 'target/moon/native/debug/build/cli/cli.exe'
+& $cli inspect fixtures/acceptance/single.safetensors
+& $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --extra reject --json
+```
+
+Look for a scalar, a BF16 vector and an F16 matrix. The contract should
+return `ok: true` with zero payload bytes. Substitute your own file or
+`model.safetensors.index.json` for inspection, then write a contract for
+your model. See [CLI options and exit codes](#native-cli).
+
+| Goal | Start here |
+| --- | --- |
+| Load one weight in MoonBit | [Runnable consumer](guides/usage.zh-CN.md) · [Raw bytes and decoding](#raw-reads-and-numeric-decoding) |
+| Open a multi-file export | [Shard resolver and limits](#sharded-checkpoints) |
+| Detect missing names or incompatible shapes before loading | [Checkpoint contracts](#checkpoint-contracts) |
+| Check a real BF16 model against Python | [Lyric-135M reproduction and results](guides/validation.md#full-forward-pass) |
+
 ## Install 0.1.0
 
 From a MoonBit project, run the following command.

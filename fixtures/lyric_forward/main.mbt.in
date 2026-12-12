@@ -1,0 +1,230 @@
+///|
+// Fixed Lyric-135M revision 42da228. Shapes and YaRN parameters from config.json.
+struct Reader {
+  path : String
+  opened : Array[String]
+}
+
+///|
+#warnings("-result_error_return")
+impl @shard.ShardResolver for Reader with fn open_shard(self, name) {
+  self.opened.push(name)
+  try @native.FileSource::open(@native.sibling_path(self.path, name)) catch {
+    _ => Err(@shard.Missing(shard=name))
+  } noraise {
+    f => Ok(f)
+  }
+}
+
+///|
+struct Model {
+  ck : @shard.ShardedCheckpoint
+  mut count : Int32
+  mut total : UInt64
+}
+
+///|
+fn Model::weight(
+  self : Model,
+  name : String,
+  rows : Int32,
+  cols : Int32,
+) -> FixedArray[Float] raise {
+  let s = self.ck.tensor(name)
+  let shape = if rows == 1 {
+    [cols.to_uint64()]
+  } else {
+    [rows.to_uint64(), cols.to_uint64()]
+  }
+  guard s.dtype == BF16 && s.shape() == shape else {
+    fail("bad tensor " + name)
+  }
+  let raw = self.ck.read_raw(name)
+  let w = FixedArray::make(rows * cols, (0.0 : Float))
+  guard @decode.decode_into(s.dtype, raw[:], w) is Ok(n) && n == rows * cols else {
+    fail(name)
+  }
+  self.count += 1
+  self.total += raw.length().to_uint64()
+  w
+}
+
+///|
+fn linear(
+  x : FixedArray[Double],
+  w : FixedArray[Float],
+  cols : Int32,
+) -> FixedArray[Double] {
+  let rows = w.length() / cols
+  let n = x.length() / cols
+  let y = FixedArray::make(n * rows, 0.0)
+  for r in 0..<rows {
+    for t in 0..<n {
+      let mut sum = 0.0
+      for k in 0..<cols {
+        sum = sum + x[t * cols + k] * w[r * cols + k].to_double()
+      }
+      y[t * rows + r] = sum
+    }
+  }
+  y
+}
+
+///|
+fn norm(x : FixedArray[Double], w : FixedArray[Float]) -> FixedArray[Double] {
+  let y = FixedArray::make(x.length(), 0.0)
+  for t in 0..<(x.length() / 576) {
+    let mut ss = 0.0
+    for k in 0..<576 {
+      let v = x[t * 576 + k]
+      ss = ss + v * v
+    }
+    let scale = 1.0 / (ss / 576.0 + 1.0e-6).sqrt()
+    for k in 0..<576 {
+      y[t * 576 + k] = x[t * 576 + k] * scale * w[k].to_double()
+    }
+  }
+  y
+}
+
+///|
+fn rotate(x : FixedArray[Double], heads : Int32) -> Unit {
+  let scale = 1.0 + 0.1 * @math.ln(4.0)
+  // Inverse rotation counts for beta_fast=32 and beta_slow=1.
+  let lo = @math.floor(
+    32.0 * @math.ln(2048.0 / (64.0 * @math.PI)) / @math.ln(10000.0),
+  )
+  let hi = @math.ceil(
+    32.0 * @math.ln(2048.0 / (2.0 * @math.PI)) / @math.ln(10000.0),
+  )
+  for i in 0..<32 {
+    let ramp = ((i.to_double() - lo) / (hi - lo)).max(0.0).min(1.0)
+    let freq = (1.0 - 0.75 * ramp) / @math.pow(10000.0, i.to_double() / 32.0)
+    for t in 0..<(x.length() / (heads * 64)) {
+      let c = scale * @math.cos(t.to_double() * freq)
+      let s = scale * @math.sin(t.to_double() * freq)
+      for h in 0..<heads {
+        let j = (t * heads + h) * 64 + i
+        let a = x[j]
+        let b = x[j + 32]
+        x[j] = a * c - b * s
+        x[j + 32] = b * c + a * s
+      }
+    }
+  }
+}
+
+///|
+fn attention(
+  q : FixedArray[Double],
+  k : FixedArray[Double],
+  v : FixedArray[Double],
+) -> FixedArray[Double] {
+  rotate(q, 9)
+  rotate(k, 3)
+  let y = FixedArray::make(q.length(), 0.0)
+  for t in 0..<(q.length() / 576) {
+    for h in 0..<9 {
+      let base = t * 576 + h * 64
+      let a = FixedArray::make(t + 1, 0.0)
+      let mut peak = -1.0e100
+      for p in 0..<(t + 1) {
+        let kv = p * 192 + h / 3 * 64
+        let mut dot = 0.0
+        for i in 0..<64 {
+          dot = dot + q[base + i] * k[kv + i]
+        }
+        a[p] = dot / 8.0
+        peak = peak.max(a[p])
+      }
+      let mut z = 0.0
+      for p in 0..<(t + 1) {
+        a[p] = @math.exp(a[p] - peak)
+        z = z + a[p]
+      }
+      for p in 0..<(t + 1) {
+        let kv = p * 192 + h / 3 * 64
+        for i in 0..<64 {
+          y[base + i] = y[base + i] + a[p] / z * v[kv + i]
+        }
+      }
+    }
+  }
+  y
+}
+
+///|
+fn run() -> Unit raise {
+  let path = @env.args()[1]
+  let reader = Reader::{ path, opened: [], }
+  let ck = @shard.ShardedCheckpoint::open(
+    @native.FileSource::open(path),
+    reader,
+    cache_limits={ max_shards: 5UL, max_total_file_bytes: 300000000UL, },
+  )
+  let m = Model::{ ck, count: 0, total: 0UL, }
+  let ids = [
+    0,
+    1234,
+    42,
+    if @env.args().get(2) == Some("--control") {
+      17
+    } else {
+      8192
+    },
+  ]
+  let emb = m.weight("model.embed_tokens.weight", 49152, 576)
+  let x = FixedArray::makei(ids.length() * 576, i => {
+    emb[ids[i / 576] * 576 + i % 576].to_double()
+  })
+  for layer in 0..<30 {
+    let p = "model.layers.\{layer}."
+    let a = p + "self_attn."
+    let u = norm(x, m.weight(p + "input_layernorm.weight", 1, 576))
+    let q = linear(u, m.weight(a + "q_proj.weight", 576, 576), 576)
+    let k = linear(u, m.weight(a + "k_proj.weight", 192, 576), 576)
+    let v = linear(u, m.weight(a + "v_proj.weight", 192, 576), 576)
+    let att = linear(
+      attention(q, k, v),
+      m.weight(a + "o_proj.weight", 576, 576),
+      576,
+    )
+    for i in 0..<x.length() {
+      x[i] = x[i] + att[i]
+    }
+    let b = norm(x, m.weight(p + "post_attention_layernorm.weight", 1, 576))
+    let gate = linear(b, m.weight(p + "mlp.gate_proj.weight", 1536, 576), 576)
+    let up = linear(b, m.weight(p + "mlp.up_proj.weight", 1536, 576), 576)
+    for i in 0..<gate.length() {
+      let g = gate[i]
+      gate[i] = g / (1.0 + @math.exp(-g)) * up[i]
+    }
+    let down = linear(
+      gate,
+      m.weight(p + "mlp.down_proj.weight", 576, 1536),
+      1536,
+    )
+    for i in 0..<x.length() {
+      x[i] = x[i] + down[i]
+    }
+  }
+  let logits = linear(norm(x, m.weight("model.norm.weight", 1, 576)), emb, 576)
+  let result : Json = {
+    "ids": @json.to_json(ids),
+    "shards": @json.to_json(reader.opened),
+    "tensors": @json.to_json(m.count),
+    "payload": @json.to_json(m.total),
+    "logits": @json.to_json(logits),
+  }
+  println(result.stringify())
+}
+
+///|
+fn main {
+  run() catch {
+    e => {
+      eprintln(@debug.to_string(e))
+      @env.exit(1)
+    }
+  }
+}

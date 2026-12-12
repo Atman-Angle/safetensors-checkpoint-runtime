@@ -1,0 +1,137 @@
+{
+  "result": "PASS",
+  "model": "epode-ai/Lyric-135M",
+  "revision": "42da22817c2ed3ade323bdef0f85f19ec62a49b3",
+  "threshold": 0.001,
+  "base": {
+    "ids": [
+      0,
+      1234,
+      42,
+      8192
+    ],
+    "shards": [
+      "model-00001-of-00005.safetensors",
+      "model-00002-of-00005.safetensors",
+      "model-00003-of-00005.safetensors",
+      "model-00004-of-00005.safetensors",
+      "model-00005-of-00005.safetensors"
+    ],
+    "tensors": 272,
+    "payload": "269030016",
+    "positions": [
+      {
+        "position": 0,
+        "moonbit_top1": 504,
+        "python_top1": 504,
+        "moonbit_score": 10.911336559286415,
+        "python_score": 10.911334037780762,
+        "max_abs": 3.3027336459934276e-05,
+        "mean_abs": 9.719177547665023e-06,
+        "worst_id": 1237
+      },
+      {
+        "position": 1,
+        "moonbit_top1": 1704,
+        "python_top1": 1704,
+        "moonbit_score": 13.946416401119967,
+        "python_score": 13.946413040161133,
+        "max_abs": 1.104693076570129e-05,
+        "mean_abs": 1.6685679444153275e-06,
+        "worst_id": 7990
+      },
+      {
+        "position": 2,
+        "moonbit_top1": 198,
+        "python_top1": 198,
+        "moonbit_score": 7.765248088357651,
+        "python_score": 7.765246391296387,
+        "max_abs": 7.862746536524412e-06,
+        "mean_abs": 1.2647776424844954e-06,
+        "worst_id": 38017
+      },
+      {
+        "position": 3,
+        "moonbit_top1": 198,
+        "python_top1": 198,
+        "moonbit_score": 8.126364336875223,
+        "python_score": 8.126365661621094,
+        "max_abs": 8.520036245407425e-06,
+        "mean_abs": 1.4113330155568187e-06,
+        "worst_id": 13594
+      }
+    ],
+    "max_abs": 3.3027336459934276e-05,
+    "mean_abs": 3.5159640375304156e-06,
+    "count": 196608,
+    "seconds": 1.4408354999904986,
+    "sha256": "7bf2ace41aa49c1605af8b13c676ec82013d14ac61f923ea2ad1171ff0ee77bf"
+  },
+  "control": {
+    "ids": [
+      0,
+      1234,
+      42,
+      17
+    ],
+    "shards": [
+      "model-00001-of-00005.safetensors",
+      "model-00002-of-00005.safetensors",
+      "model-00003-of-00005.safetensors",
+      "model-00004-of-00005.safetensors",
+      "model-00005-of-00005.safetensors"
+    ],
+    "tensors": 272,
+    "payload": "269030016",
+    "positions": [
+      {
+        "position": 0,
+        "moonbit_top1": 504,
+        "python_top1": 504,
+        "moonbit_score": 10.911336559286415,
+        "python_score": 10.911334037780762,
+        "max_abs": 3.3027336459934276e-05,
+        "mean_abs": 9.719177547665023e-06,
+        "worst_id": 1237
+      },
+      {
+        "position": 1,
+        "moonbit_top1": 1704,
+        "python_top1": 1704,
+        "moonbit_score": 13.946416401119967,
+        "python_score": 13.946413040161133,
+        "max_abs": 1.104693076570129e-05,
+        "mean_abs": 1.6685679444153275e-06,
+        "worst_id": 7990
+      },
+      {
+        "position": 2,
+        "moonbit_top1": 198,
+        "python_top1": 198,
+        "moonbit_score": 7.765248088357651,
+        "python_score": 7.765246391296387,
+        "max_abs": 7.862746536524412e-06,
+        "mean_abs": 1.2647776424844954e-06,
+        "worst_id": 38017
+      },
+      {
+        "position": 3,
+        "moonbit_top1": 198,
+        "python_top1": 198,
+        "moonbit_score": 8.527018686710921,
+        "python_score": 8.527020454406738,
+        "max_abs": 5.4167190537413035e-06,
+        "mean_abs": 9.707596620905293e-07,
+        "worst_id": 31538
+      }
+    ],
+    "max_abs": 3.3027336459934276e-05,
+    "mean_abs": 3.405820699163843e-06,
+    "count": 196608,
+    "seconds": 1.272557099990081,
+    "sha256": "5a372ed235488c79cbbe61a66bd3ef00cf7ddefaed767e459821a0cffbaefcbe"
+  },
+  "repeat_identical": true,
+  "prefix_identical": true,
+  "last_position_change": 10.191030690442165
+}
