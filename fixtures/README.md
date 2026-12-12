@@ -165,3 +165,39 @@ Default library limits are unchanged.
 The negative contract requests F16 [577] for model.norm.weight. Both
 mismatches must identify the last shard. See [check_lyric.py](check_lyric.py)
 for the revision, sizes, hashes, comparison rules and command invocations.
+
+## Runtime boundaries
+
+Run from the root with the same dependencies as the BF16 comparison.
+
+```powershell
+python -B fixtures/check_runtime.py
+python -B fixtures/check_runtime.py --model ../lyric-42da228 --download
+moon test --target native --target-dir target/moon --filter 'D-06*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'D-06*' --deny-warn
+```
+
+The first command compares 32 seeded files against Python SafeTensors, tests
+exact and one-byte-short budgets, and checks malformed fixtures. On a random
+case failure the script prints a retained corpus directory under target.
+Seed 781641 regenerates the inputs. Python 0.7.0 accepts duplicate metadata
+keys that this library rejects. It rejects the intermediate shape overflow in
+large_empty and the unknown dtype that this library permits for raw access.
+D-06 checks cache admission at adjacent file sizes and retries after a budget
+failure on both backends.
+
+Use a sparse-capable temporary filesystem. Windows uses fsutil sparse setflag.
+A child process reads four bytes at offset 4,294,967,473 while holding the
+file open. Windows must deny a second writer. POSIX must report SourceChanged
+after an append. The process handle or descriptor count must return to baseline
+before exit. These tests run on Windows and Linux in CI.
+
+The optional model run (also on Linux PRs) measures two complete traversals
+in fresh Native debug processes, including startup, sampling and JSON output.
+The first run follows hash verification. On Linux the script requests page
+cache eviction for just these files. The OS may ignore that hint. Windows
+leaves OS cache state uncontrolled. The second run immediately repeats the
+same workload. The probe reports peak RSS or peak working set through the
+last read, and samples handle counts after each tensor. Timing is informational.
+The largest tensor in this snapshot fits the default per-read limit. Larger
+models may require explicit limits or a future chunked API.

@@ -718,3 +718,34 @@ test "D-06 cache admits a shard that exactly fits the combined file size limit" 
   })
   assert_eq(resolver.opened, [shard_one_name])
 }
+
+///|
+test "D-06 cache admission and payload budget at adjacent byte limits" {
+  let size = shard_two().length().to_uint64()
+  for capacity in [0UL, size - 1UL, size, size + 1UL] {
+    let resolver = TestResolver::new(two_shards())
+    let checkpoint = @shard.ShardedCheckpoint::open(
+      @source.BytesSource::new(index_valid()),
+      resolver,
+      cache_limits={ max_shards: 1UL, max_total_file_bytes: capacity, },
+    )
+    let _ = checkpoint.tensor("gamma")
+    let cached = capacity >= size
+    let metadata = if cached { 0UL } else { shard_two_data_offset() }
+    let budget : @format.ReadBudget = { max_range_bytes: 200UL, max_total_bytes: metadata + 3UL, }
+    try checkpoint.read_raw("gamma", budget~) catch {
+      Payload(error=Limit(stats~, ..), ..) => assert_eq(stats.range_reads, 0UL)
+      _ => fail("expected a payload limit")
+    } noraise {
+      _ => fail("one byte short")
+    }
+    let data = checkpoint.read_raw("gamma", budget={
+      ..budget,
+      max_total_bytes: metadata + 4UL,
+    })
+    assert_eq(data, b"\x00\x00\xa0\x3f")
+    assert_eq(resolver.opened.length(), if cached { 1 } else { 3 })
+    let reads = resolver.shards.get(shard_two_name).unwrap().reads()
+    assert_eq(reads.length(), if cached { 3 } else { 7 })
+  }
+}

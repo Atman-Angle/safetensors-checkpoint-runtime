@@ -5,7 +5,12 @@ fn run() -> Unit raise {
   guard args.length() == 2 || args.length() == 3 else {
     fail("expected INDEX [TENSOR]")
   }
-  let path = args[1]
+  if args.length() == 3 && args[1] == "--snapshot" {
+    return snapshot(args[2])
+  }
+  let profile = args.length() == 3 && args[1] == "--profile"
+  let path = if profile { args[2] } else { args[1] }
+  let before = handles()
   let meter = @meter.Meter::new()
   let checkpoint = @shard.ShardedCheckpoint::open(
     meter.watch(@native.FileSource::open(path), index=true),
@@ -13,7 +18,7 @@ fn run() -> Unit raise {
     cache_limits={ max_shards: 5UL, max_total_file_bytes: 300_000_000UL, },
   )
   let report : Map[String, Json] = Map([])
-  if args.length() == 3 {
+  if args.length() == 3 && !profile {
     let name = args[2]
     let spec = checkpoint.tensor(name)
     guard spec.element_count <= 4096UL else {
@@ -36,8 +41,17 @@ fn run() -> Unit raise {
     )
   } else {
     let mut total = 0UL
+    let mut high = before
     for entry in checkpoint.index.iter_entries() {
       total += checkpoint.read_raw(entry.0).length().to_uint64()
+      if profile {
+        high = high.max(handles())
+      }
+    }
+    if profile {
+      report["baseline_handles"] = @json.to_json(before)
+      report["sampled_handles"] = @json.to_json(high)
+      report["peak_bytes"] = @json.to_json(peak_bytes())
     }
     report["full_bytes"] = @json.to_json(total)
   }

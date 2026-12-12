@@ -60,6 +60,14 @@ jobs:
           $cli = 'target/moon/native/debug/build/cli/cli'
           if (Test-Path "$cli.exe") { $cli += '.exe' }
           python -B fixtures/verify_cli.py $cli
+      - name: Verify runtime boundaries
+        shell: pwsh
+        run: |
+          if ($IsLinux -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            python -B fixtures/check_runtime.py --model "$env:RUNNER_TEMP/lyric" --download
+          } else {
+            python -B fixtures/check_runtime.py
+          }
       - if: runner.os == 'Linux'
         run: moon test --target js --target-dir target/moon --deny-warn
       - name: Verify generated fixtures and downstream GPT-2 snapshot
