@@ -1,0 +1,13 @@
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/decode",
+  "Atman-Angle/safetensors-checkpoint-runtime/internal/meter",
+  "Atman-Angle/safetensors-checkpoint-runtime/native",
+  "Atman-Angle/safetensors-checkpoint-runtime/shard",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
