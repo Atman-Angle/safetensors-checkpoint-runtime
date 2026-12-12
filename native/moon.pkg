@@ -1,0 +1,11 @@
+import {
+  "Atman-Angle/safetensors-checkpoint-runtime/source",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"
+
+options(
+  "native-stub": [ "file.c" ],
+)

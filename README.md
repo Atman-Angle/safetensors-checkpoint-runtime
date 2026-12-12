@@ -15,8 +15,8 @@ each tensor in header order or decode supported payloads into MoonBit `Float`s.
 The sharded reader parses a Hugging Face style index, resolves a tensor name
 to one shard, and opens only that shard's header on demand.
 
-Model tensor contract validation, a Native file adapter, and the CLI are
-planned.
+Both readers can validate a model's tensor contract using checkpoint metadata.
+The Native CLI inspects checkpoint metadata and validates contracts in text or JSON.
 
 ## Reproduce a named tensor read
 
@@ -187,6 +187,124 @@ For these exports, call
 total greater than the actual payload bytes. The report still gives the
 actual total. Smaller declarations and missing or inconsistent shard mappings
 still fail. Calls without this option require an exact match.
+
+## Checkpoint contracts
+
+Build a `contract.Contract` from an array of `contract.TensorRequirement`s.
+Each requirement declares a tensor name, a `format.DType`, and an exact
+`Array[UInt64]` shape. An empty shape denotes a scalar. Repeated names are
+checked against every declaration in array order.
+
+```moonbit
+let requirements = @contract.Contract::new([
+  @contract.TensorRequirement::new("weight", @format.F32, [128UL, 64UL]),
+  @contract.TensorRequirement::new("bias", @format.F32, [128UL]),
+])
+let report = checkpoint.check_contract(requirements, policy=WarnExtra)
+```
+
+`ContractReport` exposes `missing`, `dtype_mismatches`, `shape_mismatches`,
+`extra_warnings`, and `extra_errors`. Missing tensors include the requirement
+and its zero-based position. Mismatches carry the position, expected and
+actual values, and the shard name when available. `AllowExtra` is the default.
+`WarnExtra` reports extras while allowing success. `RejectExtra` returns
+them as errors. Call `report.is_success()` to check the result.
+The outcome stays fixed if the caller consumes entries from the diagnostic
+arrays. For callers with validated metadata, `contract.check_contract`
+accepts a name lookup and an inventory and returns `ContractReport[Unit]`.
+
+`runtime.Checkpoint::check_contract` uses its open header without further
+reads. `shard.ShardedCheckpoint::check_contract` checks the index against
+every referenced shard header under one `budget~`. It reuses cached headers
+and accepts `allow_larger_declared_total~` under the same rules as
+`check_consistency`. Mapping, resolver, header, and budget failures during
+the check return the original `ShardError` in `report.validation_error`.
+If the mapped payload total overflows, `report.validation_location` identifies
+the tensor and shard that triggered it. Sharded comparison runs as headers
+are traversed and retains diagnostics for the final report. Validation
+failures discard those diagnostics. Errors from opening the checkpoint are
+returned by `open`. Both contract methods read zero tensor payload bytes.
+
+```powershell
+moon test --target native --target-dir target/moon --filter 'E-0*' --deny-warn
+moon test --target js --target-dir target/moon --filter 'E-0*' --deny-warn
+```
+
+## Native CLI
+
+From the repository root, build the executable and run either command. Moon
+prints the executable path, which includes the platform's executable suffix.
+
+```powershell
+moon build cli --target native --target-dir target/moon --deny-warn
+$cli = 'target/moon/native/debug/build/cli/cli.exe'
+& $cli inspect fixtures/acceptance/single.safetensors
+& $cli inspect fixtures/acceptance/model.safetensors.index.json --json
+& $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --json
+```
+
+Both commands inspect metadata. The default input type is a shard index for
+paths ending in `.json` and a single checkpoint for other paths. Use
+`--kind single|sharded` to override it. Full shard inspection validates the
+index in both directions and checks the declared payload total. Pass
+`--allow-larger-declared-total` for exporters that count backing storage.
+
+The contract file is a UTF-8 JSON object containing a `required` array. Each
+entry has exactly `name`, `dtype`, and `shape`. A shape dimension can be an
+unsigned decimal JSON integer or a decimal string in the UInt64 range.
+Use an empty array for a scalar. Duplicate object keys are rejected. Repeated
+requirements for the same tensor are evaluated independently.
+
+```json
+{"required":[{"name":"matrix","dtype":"F16","shape":[2,2]}]}
+```
+
+Use `--extra allow|warn|reject` for contract checks. Allow is the default and
+warnings preserve exit status `0`. Status `1` means a checkpoint, contract,
+input/output, or limit failure. Status `2` means invalid arguments. Text mode
+prints the summary and comparisons to stdout and the error to stderr.
+
+`--json` writes one UTF-8 JSON object to stdout on success or failure. Version 1
+contains `schema_version`, `command`, `checkpoint`, `ok`, `error`, and
+`read_stats`, with `kind` once the arguments are valid. `error` is null on
+success. On failure it contains a `category`, `code`, `message`, and applicable
+location and details. Long diagnostic text fields can be shortened, with
+`truncated: true` marking the response. `inspect` adds `tensors`, `shard_count`, and `total_size` on
+success. The total is the payload length. Each tensor has `name`, `dtype`,
+`shape`, `data_offset`, `byte_length`, `element_count`, and `shard`.
+Offsets are relative to the data section. The shard is a filename or null.
+For a completed `check-contract` comparison, `report` contains the five
+diagnostic arrays described above, including when the comparison fails.
+Structural validation failures carry `error` with the relevant file or shard.
+
+Byte counts, offsets, and shape dimensions use decimal strings in JSON to
+preserve UInt64 precision in JavaScript. Schema version, JSON character
+positions, and contract entry indices are numbers. `read_stats` includes
+`range_reads`, `requested_bytes`, `returned_bytes`, and `payload_bytes`.
+Stats count checkpoint metadata requests including the index if present.
+The separate contract file is limited to 4 MiB and each requirement to rank 64.
+
+The CLI exposes `--max-header-bytes`, `--max-index-bytes`, `--max-tensors`,
+`--max-rank`, `--max-elements`, `--max-range-bytes`, and `--max-total-bytes`.
+The total budget covers the index and every shard header read by the command.
+The CLI caps rank at 64 and charges a conservative 8 MiB output budget to
+inventory and contract report entries. If the budget is exceeded, it reports
+`Limit` for the `report bytes` field.
+
+`native.FileSource::open(path)` provides a Native-only local `ByteSource`. It
+pins a regular file with a read-only handle and rejects a link at the final
+path component. Windows opens the file without sharing write or delete
+access. POSIX checks file identity, size, and timestamps before and after
+reads. Keep the checkpoint files and directory stable for the entire
+operation. A multi-file checkpoint requires all shards to come from one
+immutable revision.
+
+For a metadata-only shard inventory in library code, use
+`ShardedCheckpoint::inspect(visit, budget~, allow_larger_declared_total~)`.
+The visitor can receive entries before a later consistency error. Publish the
+completed result after the method returns successfully. `DType::code()`
+returns the original wire code for an unknown dtype.
+
 
 ## License
 

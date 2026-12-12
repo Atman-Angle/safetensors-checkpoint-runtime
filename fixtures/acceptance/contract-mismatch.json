@@ -1,0 +1,1 @@
+{"required":[{"name":"absent","dtype":"F32","shape":[]},{"name":"matrix","dtype":"BF16","shape":[4]}]}

@@ -1,0 +1,1 @@
+{"required":[{"name":"scalar","dtype":"F32","shape":[]},{"name":"matrix","dtype":"F16","shape":[2,2]},{"name":"bf16","dtype":"BF16","shape":[3]}]}

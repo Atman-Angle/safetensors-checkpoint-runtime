@@ -96,3 +96,37 @@ moon test --target native --target-dir target/moon --filter 'C-0*' --deny-warn
 moon test --target js --target-dir target/moon --filter 'C-0*' --deny-warn
 ```
 '
+
+## CLI, project acceptance, and downstream adaptation
+
+`generate_acceptance.py` uses Python SafeTensors and NumPy to build a single
+F32 scalar, F16 matrix, and BF16 vector, then writes the same tensors to two
+shards with a Hugging Face style index. The generator also emits exact binary32
+reference words and negative fixtures for the Native CLI.
+
+```powershell
+python -m pip install -r fixtures/requirements.txt
+python -B fixtures/generate_single_file.py --check
+python -B fixtures/generate_float_reference.py --check
+python -B fixtures/generate_acceptance.py --check
+moon test --target native --target-dir target/moon --deny-warn
+moon test --target js --target-dir target/moon --deny-warn
+moon build cli --target native --target-dir target/moon --deny-warn
+python -B fixtures/verify_cli.py target/moon/native/debug/build/cli/cli.exe
+python -B fixtures/check_modelhub.py
+```
+
+Use the executable path reported by `moon build` on your platform. The CLI
+harness verifies F-01 through F-04 and P-03/P-04 through the real executable.
+P-01, P-02, P-04 and P-05 exercise the same public library entry points on
+Native and JavaScript. The generator's `--check` prints SHA-256 hashes for the
+saved fixtures and the generated MoonBit test source.
+
+P-06 downloads and checksums selected modelhub source and its two-layer GPT-2
+fixture at commit `ca8e991a6bc57a44b2ec53c651d0920594b07f20`. The runner
+uses an isolated MoonBit workspace. You can supply the pinned upstream files
+with `python -B fixtures/check_modelhub.py --upstream-dir PATH` for offline
+verification. The upstream parser receives a whole file in the baseline. The
+adapted path uses this project's Native file source and reads weights by name.
+Both paths load and run the same upstream GPT-2 model and compare weights,
+logits, diagnostic output, and recorded read ranges. [Pinned upstream fixture](https://github.com/QUHONGYE-gif/moonkit-modelhub/tree/ca8e991a6bc57a44b2ec53c651d0920594b07f20/tests/fixtures/gpt2-model)

@@ -1,0 +1,3 @@
+fixtures/**/*.safetensors binary
+fixtures/acceptance/*.json text eol=lf
+acceptance/fixtures_test.mbt text eol=lf

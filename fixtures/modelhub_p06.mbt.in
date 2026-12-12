@@ -1,0 +1,256 @@
+///|
+struct RecordingFile {
+  file : &@source.ByteSource
+  reads : Array[(UInt64, UInt64)]
+}
+
+///|
+impl @source.ByteSource for RecordingFile with fn size(self) {
+  self.file.size()
+}
+
+///|
+impl @source.ByteSource for RecordingFile with fn read_range(
+  self,
+  offset,
+  length,
+) {
+  if length > 0 {
+    self.reads.push((offset, length))
+  }
+  self.file.read_range(offset, length)
+}
+
+///|
+impl @source.ByteSource for RecordingFile with fn read_range_into(
+  self,
+  offset,
+  length,
+  buffer,
+) {
+  if length > 0 {
+    self.reads.push((offset, length))
+  }
+  self.file.read_range_into(offset, length, buffer)
+}
+
+///|
+fn RecordingFile::open(path : String) -> RecordingFile raise {
+  { file: @native.FileSource::open(path), reads: [], }
+}
+
+///|
+fn read_whole(file : &@source.ByteSource) -> Bytes raise {
+  let size = require_read(file.size())
+  require_read(file.read_range(0UL, size))
+}
+
+///|
+fn[T] require_read(result : Result[T, @source.ReadError]) -> T raise {
+  match result {
+    Ok(value) => value
+    Err(error) => fail(@debug.to_string(error))
+  }
+}
+
+///|
+// The original downstream reader still receives a completely materialized file.
+fn original_weights(file : RecordingFile) -> Map[String, @nn.Tensor] raise {
+  @transformers.parse_safetensors(read_whole(file))
+}
+
+///|
+// Names used by upstream Gpt2Model::load, including its optional parameters.
+fn weight_names(config : @transformers.Gpt2Config) -> Array[String] {
+  let names = [
+    "transformer.wte.weight", "transformer.wpe.weight", "transformer.ln_f.weight",
+    "transformer.ln_f.bias", "lm_head.weight",
+  ]
+  for i in 0..<config.n_layer {
+    for
+      suffix in [
+        "ln_1.weight", "ln_1.bias", "attn.c_attn.weight", "attn.c_attn.bias", "attn.c_proj.weight",
+        "attn.c_proj.bias", "ln_2.weight", "ln_2.bias", "mlp.c_fc.weight", "mlp.c_fc.bias",
+        "mlp.c_proj.weight", "mlp.c_proj.bias",
+      ] {
+      names.push("transformer.h.\{i}.\{suffix}")
+    }
+  }
+  names
+}
+
+///|
+fn adapted_weights(
+  file : RecordingFile,
+  config : @transformers.Gpt2Config,
+) -> Map[String, @nn.Tensor] raise {
+  let checkpoint = @runtime.Checkpoint::open(file)
+  let selected = Map([])
+  for name in weight_names(config) {
+    guard checkpoint.header.tensor(name) is Some(spec) else { continue }
+    if spec.dtype != @format.F32 || spec.element_count > 0x7fff_ffffUL {
+      fail("unsupported modelhub tensor: \{name}")
+    }
+    let shape = spec
+      .shape()
+      .map(dim => {
+        if dim > 0x7fff_ffffUL {
+          fail("modelhub dimension out of range: \{name}")
+        }
+        dim.to_int()
+      })
+    let raw = checkpoint.read_raw(name)
+    let values = FixedArray::make(spec.element_count.to_int(), (0.0 : Float))
+    guard @decode.decode_into(spec.dtype, raw[:], values) is Ok(_) else {
+      fail("cannot decode modelhub tensor: \{name}")
+    }
+    selected[name] = @nn.Tensor::new(
+      shape,
+      values.iter().map(x => x.to_double()).collect(),
+    )
+  }
+  selected
+}
+
+///|
+fn read_json(path : String) -> Json raise {
+  let file : &@source.ByteSource = @native.FileSource::open(path)
+  let bytes = read_whole(file)
+  @json.parse(@utf8.decode(bytes[:]))
+}
+
+///|
+fn json_field(json : Json, key : String) -> Json raise {
+  guard json is Object(fields) && fields.get(key) is Some(value) else {
+    fail("missing fixture field \{key}")
+  }
+  value
+}
+
+///|
+fn number(value : Json) -> Double raise {
+  guard value is Number(value, ..) else { fail("expected a number") }
+  value
+}
+
+///|
+fn vector(value : Json) -> Array[Double] raise {
+  guard value is Array(items) else { fail("expected a vector") }
+  let values = []
+  for item in items {
+    values.push(number(item))
+  }
+  values
+}
+
+///|
+fn probe(weights : Map[String, @nn.Tensor], probe_values : Json) -> Unit raise {
+  let wte = weights["transformer.wte.weight"]
+  let ln1 = weights["transformer.h.0.ln_1.weight"]
+  assert_eq(wte.shape, [16, 8])
+  assert_true(
+    (wte.data[0] - number(json_field(probe_values, "wte_00"))).abs() < 1.0e-8,
+  )
+  assert_true(
+    (wte.data[127] - number(json_field(probe_values, "wte_last"))).abs() <
+    1.0e-8,
+  )
+  assert_true(
+    (ln1.data[0] - number(json_field(probe_values, "ln1_0"))).abs() < 1.0e-8,
+  )
+}
+
+///|
+fn success_case(
+  path : String,
+  config : @transformers.Gpt2Config,
+  tokens : Array[Int32],
+  expected : Array[Double],
+  probe_values : Json,
+) -> Json raise {
+  let original = RecordingFile::open(path)
+  let adapted = RecordingFile::open(path)
+  let before = original_weights(original)
+  let after = adapted_weights(adapted, config)
+  probe(before, probe_values)
+  probe(after, probe_values)
+  for name, weight in after {
+    assert_eq(weight.shape, before[name].shape)
+    assert_eq(weight.data, before[name].data)
+  }
+  let old_logits = @transformers.Gpt2Model::load(config, before).forward(tokens)
+  let new_logits = @transformers.Gpt2Model::load(config, after).forward(tokens)
+  assert_eq(new_logits.shape, [1, 4, 16])
+  assert_eq(old_logits.shape, new_logits.shape)
+  assert_eq(old_logits.data, new_logits.data)
+  assert_eq(expected.length(), new_logits.data.length())
+  let mut max_error = 0.0
+  for index, logit in new_logits.data {
+    let error = (logit - expected[index]).abs()
+    assert_true(error < 1.0e-4)
+    max_error = max_error.max(error)
+  }
+  {
+    "file": path,
+    "original_ranges": @json.to_json(original.reads),
+    "adapted_ranges": @json.to_json(adapted.reads),
+    "original_tensors": @json.to_json(before.length()),
+    "adapted_tensors": @json.to_json(after.length()),
+    "logits_compared": @json.to_json(expected.length()),
+    "max_logit_error": @json.to_json(max_error),
+  }
+}
+
+///|
+fn missing_weight(
+  config : @transformers.Gpt2Config,
+  weights : Map[String, @nn.Tensor],
+) -> String raise {
+  try @transformers.Gpt2Model::load(config, weights) catch {
+    @nn.ShapeMismatch(message) => {
+      assert_eq(message, "missing weight: transformer.wte.weight")
+      message
+    }
+  } noraise {
+    _ => fail("checkpoint unexpectedly loaded without the token embedding")
+  }
+}
+
+///|
+fn run() -> Unit raise {
+  let config = @transformers.parse_config(read_json("input/config.json"))
+  let reference = read_json("input/expected_logits.json")
+  let probes = read_json("input/weight_probe.json")
+  let tokens = vector(json_field(reference, "input_ids")).map(value => {
+    value.to_int()
+  })
+  let expected = vector(json_field(reference, "expected"))
+  let original = success_case(
+    "input/model.safetensors", config, tokens, expected, probes,
+  )
+  let augmented = success_case(
+    "input/extra.safetensors", config, tokens, expected, probes,
+  )
+  let missing_original = missing_weight(
+    config,
+    original_weights(RecordingFile::open("input/missing.safetensors")),
+  )
+  let missing_adapted = missing_weight(
+    config,
+    adapted_weights(RecordingFile::open("input/missing.safetensors"), config),
+  )
+  let result : Json = {
+    "upstream_fixture": original,
+    "unused_tensor_fixture": augmented,
+    "original_missing": @json.to_json(missing_original),
+    "adapted_missing": @json.to_json(missing_adapted),
+  }
+  println(result.stringify())
+}
+
+///|
+fn main {
+  run() catch {
+    err => abort(@debug.to_string(err))
+  }
+}
