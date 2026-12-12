@@ -7,3 +7,7 @@
 - modelhub GPT-2 layer and fixture at `ca8e991a6bc57a44b2ec53c651d0920594b07f20` (Apache-2.0). https://github.com/QUHONGYE-gif/moonkit-modelhub
 
 These references guide compatibility tests. Their source code is not copied into this repository.
+
+The optional BF16 validation downloads [epode-ai/Lyric-135M at revision
+42da228](https://huggingface.co/epode-ai/Lyric-135M/blob/42da22817c2ed3ade323bdef0f85f19ec62a49b3/README.md)
+under Apache-2.0. The repository contains no model weights from this release.

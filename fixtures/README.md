@@ -130,3 +130,38 @@ verification. The upstream parser receives a whole file in the baseline. The
 adapted path uses this project's Native file source and reads weights by name.
 Both paths load and run the same upstream GPT-2 model and compare weights,
 logits, diagnostic output, and recorded read ranges. [Pinned upstream fixture](https://github.com/QUHONGYE-gif/moonkit-modelhub/tree/ca8e991a6bc57a44b2ec53c651d0920594b07f20/tests/fixtures/gpt2-model)
+
+## Real BF16 checkpoint
+
+[Lyric-135M](https://huggingface.co/epode-ai/Lyric-135M/tree/42da22817c2ed3ade323bdef0f85f19ec62a49b3)
+has a native five-shard index and 272 BF16 tensors. From the repository root,
+use the pinned Python dependencies above, Python 3.12 and the Native toolchain
+in CI. Use a private, stable cache outside the repository. The opt-in download
+fetches only the root index and five weight files (about 269 MB). No model
+code runs. Omit --download for offline verification. The script checks the
+six SHA-256 digests before and after the run and refuses to replace files.
+
+```powershell
+python -B fixtures/check_lyric.py ../lyric-42da228 --download > lyric-report.json
+```
+
+The report includes every logical request, with absolute offsets in its own
+file. Python SafeTensors independently reads the tensor records. NumPy computes
+reference binary32 values by exponent and significand and cross-checks bit
+placement. Compare raw bytes exactly, finite values at zero absolute and
+relative tolerance, zero and infinity by sign, and NaNs by classification.
+Each selected vector has shape [576]. Each named probe starts a fresh process.
+The full probe calls read_raw once per index entry and discards each result.
+Its five-source cache allows 300,000,000 logical file bytes so all headers fit.
+Default library limits are unchanged.
+
+| Operation | Requests | Returned bytes | Payload bytes | Absolute payload interval |
+| --- | ---: | ---: | ---: | --- |
+| inspect, matching contract, mismatching contract (each) | 11 | 52,583 | 0 | none |
+| model.layers.0.input_layernorm.weight | 4 | 24,719 | 1,152 | shard 1 [56624232,56625384) |
+| model.norm.weight | 4 | 25,687 | 1,152 | shard 5 [14162480,14163632) |
+| All 272 tensors | 283 | 269,082,599 | 269,030,016 | all five data areas |
+
+The negative contract requests F16 [577] for model.norm.weight. Both
+mismatches must identify the last shard. See [check_lyric.py](check_lyric.py)
+for the revision, sizes, hashes, comparison rules and command invocations.
