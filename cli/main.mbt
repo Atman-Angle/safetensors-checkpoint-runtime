@@ -14,20 +14,20 @@ fn tensor_json(spec : @format.TensorSpec, shard : String?) -> Json {
 ///|
 fn inspect_or_check(
   args : Arguments,
-  meter : Meter,
+  meter : @meter.Meter,
   response : Map[String, Json],
 ) -> Int32 raise CliError {
   let native = @native.FileSource::open(args.path) catch {
     error => raise Failure(file_error(args.path, error))
   }
-  let input = MeasuredSource::{ inner: native, meter, }
+  let input = meter.watch(native, index=args.sharded)
   let contract = match args.contract_path {
     Some(path) => Some(load_contract(path))
     None => None
   }
   let output_budget : OutputBudget = { remaining: output_maximum, }
   if args.sharded {
-    let resolver = LocalResolver::{ index_path: args.path, meter, }
+    let resolver = @meter.LocalResolver::{ index_path: args.path, meter, }
     let checkpoint = @shard.ShardedCheckpoint::open(
       input,
       resolver,
@@ -39,7 +39,7 @@ fn inspect_or_check(
     }
     let budget = {
       ..args.budget,
-      max_total_bytes: args.budget.max_total_bytes - meter.requested,
+      max_total_bytes: args.budget.max_total_bytes - meter.requested(),
     }
     let allow_larger_declared_total = args.allow_larger_declared_total
     if contract is Some(contract) {
@@ -227,7 +227,7 @@ fn main {
   if command == "--json" {
     json = true
   }
-  let meter : Meter = { reads: 0UL, requested: 0UL, returned: 0UL, }
+  let meter = @meter.Meter::new()
   let response : Map[String, Json] = {
     "schema_version": @json.to_json(1),
     "command": @json.to_json(command),
@@ -264,6 +264,7 @@ fn main {
   }
   response["ok"] = @json.to_json(status == 0)
   response["read_stats"] = meter.json()
+  response["read_trace"] = meter.trace()
   if json {
     println(one_line_json(Json::object(response)))
   } else {
