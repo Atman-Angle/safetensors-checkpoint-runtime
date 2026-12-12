@@ -3,9 +3,10 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.request import urlopen
 
 import numpy as np
@@ -49,7 +50,7 @@ def verify_files(root, download=False):
 
 def reference(index):
     mapping = json.loads(index.read_bytes())["weight_map"]
-    offsets, selected = {}, {}
+    offsets, selected, specs, digests = {}, {}, {}, {}
     for shard in dict.fromkeys(mapping.values()):
         blob = index.with_name(shard).read_bytes()
         start = 8 + int.from_bytes(blob[:8], "little")
@@ -58,12 +59,40 @@ def reference(index):
             assert mapping[name] == shard and item["dtype"] == "BF16"
             lo, hi = header[name]["data_offsets"]
             assert blob[start + lo:start + hi] == item["data"]
+            assert name not in offsets
+            specs[name] = {
+                "name": name, "shard": shard, "dtype": item["dtype"],
+                "shape": list(map(str, item["shape"])), "data_offset": str(lo),
+                "element_count": str(math.prod(item["shape"])), "byte_length": str(hi - lo),
+            }
+            digests[name] = hashlib.sha256(item["data"]).hexdigest()
             offsets[name] = (shard, start + lo, hi - lo)
             if name in NAMES:
                 selected[name] = item
     assert len(offsets) == len(mapping) == 272
     assert len({mapping[n] for n in NAMES}) == len(NAMES)
-    return mapping, offsets, selected
+    return mapping, offsets, selected, specs, digests
+
+
+def check_inventory(info, specs):
+    assert len(info["tensors"]) == len(specs)
+    actual = {t["name"]: t for t in info["tensors"]}
+    assert actual.keys() == specs.keys()
+    for name, expected in specs.items():
+        assert actual[name] == expected, (name, actual[name], expected)
+
+
+def check_frames(stream, mapping, offsets, digests):
+    observed = {}
+    for name in mapping:
+        prefix = stream.read(4)
+        size = offsets[name][2]
+        assert len(prefix) == 4 and int.from_bytes(prefix, "little") == size, name
+        data = stream.read(size)
+        assert len(data) == size, name
+        observed[name] = hashlib.sha256(data).hexdigest()
+        assert observed[name] == digests[name], name
+    return observed
 
 
 def measured(report, ranges, payload):
@@ -79,11 +108,10 @@ def measured(report, ranges, payload):
 
 
 def run(cli, probe, index):
-    mapping, offsets, refs = reference(index)
+    mapping, offsets, refs, specs, digests = reference(index)
     expected = metadata_ranges(index)
     info = invoke(cli, "inspect", index)
-    assert len(info["tensors"]) == len(mapping)
-    assert {t["name"]: t["shard"] for t in info["tensors"]} == mapping
+    check_inventory(info, specs)
     assert info["total_size"] == "269030016" and info["shard_count"] == "5"
     result = {"revision": REV, "files": FILES, "metadata": measured(info, expected, 0)}
     required = [{"name": n, "shape": refs[n]["shape"], "dtype": refs[n]["dtype"]}
@@ -130,7 +158,12 @@ def run(cli, probe, index):
             ranges.extend(header_ranges(index.with_name(shard), shard))
             opened.add(shard)
         ranges.append(offsets[name])
-    full = read()
+    # The index iteration order is also checked against the measured ranges.
+    with TemporaryFile() as stream:
+        subprocess.run([probe, "--stream", index], stdout=stream, timeout=120, check=True)
+        stream.seek(0)
+        result["tensor_sha256"] = check_frames(stream, mapping, offsets, digests)
+        full = json.load(stream)
     assert full["full_bytes"] == info["total_size"]
     result["full"] = measured(full, ranges, int(info["total_size"]))
     return result

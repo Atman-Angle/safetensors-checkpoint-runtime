@@ -1,5 +1,4 @@
-'# NOTICE
+# NOTICE
 
 MoonBit SafeTensors Checkpoint Runtime is an original MoonBit implementation.
 The project references the SafeTensors format specification, the Hugging Face sharded checkpoint convention, and Python/NumPy fixtures for compatibility testing.
-'
