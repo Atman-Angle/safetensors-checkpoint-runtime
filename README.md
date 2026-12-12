@@ -3,6 +3,59 @@
 A MoonBit library for reading named tensors from single-file and sharded
 SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
+## Install 0.1.0
+
+From a MoonBit project, run the following command.
+
+```powershell
+moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.0
+```
+
+[The standalone consumer](fixtures/check_install.py) creates a new project,
+installs this version from Mooncakes and tests a named F16 scalar, its raw
+bytes, decoding to 1.5 and both passing and failing contracts.
+
+## Verification and support
+
+| Surface | Verified scope | Limits |
+| --- | --- | --- |
+| Windows x64 and Linux x64 | Native regular files, CLI, offsets over 4 GiB | Keep the entire checkpoint stable. A failed snapshot check invalidates the read. |
+| JavaScript | In-memory core, shards, contracts, decoding | Supply a ByteSource and resolver. The Native CLI requires a Native build. |
+| F16, BF16, F32 | Raw bytes and binary32 decoding | Other recognized types have layout checks and raw reads. Unsupported decoders return typed errors. |
+| Unknown dtype | Raw access after structural checks | No inferred element width. Decoding reports UnknownDType. |
+
+macOS and other backends have no release qualification here. A single request
+defaults to 100,000,000 bytes. Materializing one tensor requires an indexable
+buffer. See the [fixture guide](fixtures/README.md) for exact limits tested,
+policy differences, and downstream migration.
+
+### Reproduce the release checks
+
+Use a clean checkout of the release tag, MoonBit 0.1.20261126
+(moonc 1.0.0-rc1+3c0520448), Python 3.12.7 and Node 24.11.1.
+Run these commands from the root. The real-model step downloads about 269 MB.
+Use a stable directory and omit --download to reuse verified files.
+
+```powershell
+git rev-parse HEAD
+moon version --all
+python -m pip install -r fixtures/requirements.txt
+python -B fixtures/check_install.py
+python -B fixtures/test_lyric_checks.py
+moon test --target native --target-dir target/moon --deny-warn
+moon test --target js --target-dir target/moon --deny-warn
+python -B fixtures/check_lyric.py ../lyric-42da228 --download > lyric-report.json
+python -B fixtures/check_runtime.py --model ../lyric-42da228
+python -B fixtures/check_modelhub.py
+```
+
+For the CLI demonstration use the [Native commands](#native-cli) below.
+Compare the revision with its [CI run](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/workflows/ci.yml).
+The [fixed Lyric-135M comparison](fixtures/README.md#real-bf16-checkpoint)
+checks 1,152 decoded values from different shards, two contracts and the
+full metadata, absolute ranges and raw SHA-256 of all 272 tensors. The [runtime probes](fixtures/README.md#runtime-boundaries)
+record repeated reads, working set and handle counts.
+
 ## Project status
 
 The single-file reader accepts a `ByteSource`, validates the checkpoint header

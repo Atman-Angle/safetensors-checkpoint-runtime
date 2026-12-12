@@ -1,6 +1,6 @@
-'# Fixture conventions
+# Fixture conventions
 
-Fixtures will be generated from Python `safetensors` and NumPy with a pinned environment. Each fixture records its source parameters, expected tensor metadata, expected raw ranges, and reference values.
+Fixtures are generated from Python `safetensors` and NumPy with a pinned environment. Each fixture records its source parameters, expected tensor metadata, expected raw ranges, and reference values.
 
 Required fixture groups include valid single-file checkpoints, valid sharded checkpoints, truncation, malformed JSON, duplicate keys, unsafe shard names, invalid offsets, resource limits, unknown dtypes, scalar tensors, and contract mismatches.
 
@@ -95,7 +95,6 @@ python -B fixtures/generate_float_reference.py --check
 moon test --target native --target-dir target/moon --filter 'C-0*' --deny-warn
 moon test --target js --target-dir target/moon --filter 'C-0*' --deny-warn
 ```
-'
 
 ## CLI, project acceptance, and downstream adaptation
 
@@ -128,7 +127,8 @@ uses an isolated MoonBit workspace. You can supply the pinned upstream files
 with `python -B fixtures/check_modelhub.py --upstream-dir PATH` for offline
 verification. The upstream parser receives a whole file in the baseline. The
 adapted path uses this project's Native file source and reads weights by name.
-Both paths load and run the same upstream GPT-2 model and compare weights,
+Both paths use F32 for this GPT-2 model. The independent Lyric check covers BF16.
+The original and adapted GPT-2 paths compare weights,
 logits, diagnostic output, and recorded read ranges. [Pinned upstream fixture](https://github.com/QUHONGYE-gif/moonkit-modelhub/tree/ca8e991a6bc57a44b2ec53c651d0920594b07f20/tests/fixtures/gpt2-model)
 
 ## Real BF16 checkpoint
@@ -145,13 +145,23 @@ six SHA-256 digests before and after the run and refuses to replace files.
 python -B fixtures/check_lyric.py ../lyric-42da228 --download > lyric-report.json
 ```
 
+Allow an additional 270 MB of temporary space. The test-only --stream mode
+writes length-prefixed raw tensors to a private temporary file followed by the
+read report. Python verifies each frame against the SHA-256 of that named
+tensor from SafeTensors deserialize. It also compares every inspect entry
+(name, shard, dtype, shape, element count, relative offset and byte length)
+against the independently decoded files. The JSON report includes the 272
+digests. Only the two selected vectors are decoded for the numeric comparison.
+Run python -B fixtures/test_lyric_checks.py to exercise corrupt metadata,
+truncated frames and equal-length payload corruption without a download.
+
 The report includes every logical request, with absolute offsets in its own
 file. Python SafeTensors independently reads the tensor records. NumPy computes
 reference binary32 values by exponent and significand and cross-checks bit
 placement. Compare raw bytes exactly, finite values at zero absolute and
 relative tolerance, zero and infinity by sign, and NaNs by classification.
 Each selected vector has shape [576]. Each named probe starts a fresh process.
-The full probe calls read_raw once per index entry and discards each result.
+The full probe calls read_raw once per index entry in index order.
 Its five-source cache allows 300,000,000 logical file bytes so all headers fit.
 Default library limits are unchanged.
 

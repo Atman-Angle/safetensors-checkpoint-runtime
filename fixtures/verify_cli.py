@@ -327,6 +327,8 @@ def limits(cli):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("run with Python assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="path to the built Native CLI")
     args = parser.parse_args()

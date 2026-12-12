@@ -5,6 +5,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <io.h>
+#include <fcntl.h>
 #include <psapi.h>
 #else
 #include <dirent.h>
@@ -48,4 +50,16 @@ MOONBIT_FFI_EXPORT int32_t probe_wait(void) {
   puts("snapshot-open");
   fflush(stdout);
   return getchar();
+}
+
+// Only the explicit --stream test mode writes raw data. Frame each tensor
+// separately so an incorrect length cannot silently shift adjacent tensors.
+MOONBIT_FFI_EXPORT int32_t probe_stream(const uint8_t *data, int32_t length) {
+#ifdef _WIN32
+  if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 0;
+#endif
+  uint32_t n = (uint32_t)length;
+  uint8_t size[4] = {(uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
+  return fwrite(size, 1, 4, stdout) == 4 &&
+         fwrite(data, 1, n, stdout) == n && fflush(stdout) == 0;
 }

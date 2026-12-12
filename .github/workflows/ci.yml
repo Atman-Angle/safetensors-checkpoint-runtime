@@ -60,11 +60,14 @@ jobs:
           $cli = 'target/moon/native/debug/build/cli/cli'
           if (Test-Path "$cli.exe") { $cli += '.exe' }
           python -B fixtures/verify_cli.py $cli
+      - run: python -B fixtures/test_lyric_checks.py
       - name: Verify runtime boundaries
         shell: pwsh
         run: |
           if ($IsLinux -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
             python -B fixtures/check_runtime.py --model "$env:RUNNER_TEMP/lyric" --download
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B fixtures/check_lyric.py "$env:RUNNER_TEMP/lyric" > "$env:RUNNER_TEMP/lyric-report.json"
           } else {
             python -B fixtures/check_runtime.py
           }

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
+
+- Measure per-file payload overlap and include bounded JSON read traces.
+- Verify Windows and Linux Native builds, CLI behavior and JS core tests in CI.
+- Check every Lyric tensor specification and raw digest against Python.
+- Add reproducible BF16, high-offset, cache and registry acceptance probes.
 
 - Initialized the public repository boundary.
 - Added compatibility, security, CI, and fixture conventions.

@@ -110,6 +110,8 @@ def fixtures() -> dict[Path, bytes]:
 
 
 def main() -> None:
+    if not __debug__:
+        raise RuntimeError("run with Python assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify committed files")
     args = parser.parse_args()
