@@ -3,6 +3,7 @@ import {
   "Atman-Angle/safetensors-checkpoint-runtime/internal/meter",
   "Atman-Angle/safetensors-checkpoint-runtime/native",
   "Atman-Angle/safetensors-checkpoint-runtime/shard",
+  "Atman-Angle/safetensors-checkpoint-runtime/runtime",
   "moonbitlang/core/debug",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
@@ -11,3 +12,7 @@ import {
 supported_targets = "native"
 
 pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "observe.c" ],
+)
