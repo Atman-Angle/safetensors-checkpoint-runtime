@@ -6,7 +6,7 @@
 
 | Evidence | Scope and result |
 | --- | --- |
-| [Release PR CI](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/runs/48985275181) and [merged commit CI](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/runs/48985521724) | Windows 2022 and Ubuntu 24.04 x64. 82 Native and 78 JS tests per platform, disk CLI and fixture checks. The Linux PR job also runs the pinned Lyric checkpoint checks. |
+| [Release PR CI](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/runs/48985275181) and [merged commit CI](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/runs/48985521724) | Windows 2022 and Ubuntu 24.04 x64 ran 82 Native tests and the disk CLI. Linux also ran 78 JS tests and fixture checks. The Linux PR job ran the pinned Lyric checkpoint checks. |
 | [Runtime boundaries](../fixtures/check_runtime.py) in release PR CI | Read four bytes at offset 4,294,967,473. Windows denied a concurrent write. Linux detected the changed source. Both hosted runners rejected the symlink fixture. |
 | [Installed consumer](../fixtures/check_install.py), local Windows x64 | A fresh project installed 0.1.0. On Native and JS, `00 3e` decoded to the F16 scalar 1.5. A matching contract passed. An incorrect one reported both dtype and shape mismatches. |
 | [Downstream GPT-2 fixture](../fixtures/check_modelhub.py), local Windows x64 | 28 F32 tensors, 64 logits, maximum error 1.07e-14. Adding a 1,024-byte unused payload increased the full read to 9,968 bytes. Named reads took 8,944 bytes and skipped that payload. |
@@ -18,6 +18,25 @@ The Mooncakes package SHA-256 recorded at publication was
 See [release commands](../README.md#reproduce-the-release-checks) for a clean checkout.
 The forward runner was added after the release. Use the checkout containing this guide to run it.
 macOS remains unverified.
+
+## Reader comparison
+
+The table describes the linked entry points at the indicated revisions.
+Only the modelhub row uses a side-by-side execution here. The other three
+rows describe published documentation or source.
+
+| Reader | Dtype behavior | Input and shard handling | Failure example |
+| --- | --- | --- | --- |
+| [safetensors-toolkit a684267](https://github.com/aerbsi832/safetensors-toolkit/blob/a684267a384f8ef14c8837c3f163610c52b99d6b/README.md) | Checks layouts including packed types, integers and F16/BF16/F32. No numeric decoder in the compared tools. | Header queries, streamed shard splitting and merging with index checks. | Validation rejects invalid containers. Merge checks mappings and declared total size. |
+| [laya e02426d](https://github.com/majikxu/laya.mbt/blob/e02426d06204a76bd82a75f7de8c1d3f3ecddbf2/src/safetensors/safetensors.mbt#L141-L158) | The arena path loads F16 and F32. | Opens one file and reads a named range into an arena. The caller selects the file. | Missing names and unsupported arena types raise `LayaError`. |
+| [webnn 0.1.0](https://mooncakes.io/docs/mizchi/webnn@0.1.0) | BERT reader accepts F32 with positive fixed dimensions. | Parses a single file supplied as Bytes, without index resolution. | Rejects gaps, overlap, trailing data and shape/length mismatches. |
+| [modelhub ca8e991](https://github.com/QUHONGYE-gif/moonkit-modelhub/blob/ca8e991a6bc57a44b2ec53c651d0920594b07f20/transformers/safetensors.mbt#L65-L120) | Decodes F32 into a tensor map. | Parses one complete file supplied as Bytes. | Reports truncated headers, invalid JSON and unsupported dtypes through `TensorError::ShapeMismatch`. |
+| This runtime | Decodes F16, BF16 and F32. Preserves raw bytes for other codes. | Named ranges from one file or the shard selected by the index. | Distinguishes format, mapping, read, budget and contract errors. |
+
+The [migration harness](../fixtures/check_modelhub.py) runs the same GPT-2
+fixture with both readers. The [adapter](../fixtures/modelhub_p06.mbt.in)
+requests only model weights. The extra-tensor case above isolates the bytes
+saved by skipping one unused tensor.
 
 ## From file offsets to values
 
@@ -77,6 +96,16 @@ Omit `--download` once all seven files are present. The temporary consumer
 still uses `moon add` and may need registry access. A successful run prints
 `PASS` and saves a compact report. Only use the generated report after a
 successful exit. An existing report may belong to a previous run.
+
+To exercise this checkout in a temporary MoonBit workspace, use the same
+Python environment and verified files with the following command. This path
+skips registry installation and writes a separate report.
+
+```powershell
+& $python -B fixtures/lyric_forward/run.py ../lyric-42da228 --local
+if ($LASTEXITCODE -ne 0) { throw 'Local forward comparison failed' }
+Get-Content -Raw target/lyric-forward-local/results.json
+```
 
 The [MoonBit example](../fixtures/lyric_forward/main.mbt.in) opens the index,
 checks each shape and dtype, decodes BF16 into Float, and accumulates in Double.

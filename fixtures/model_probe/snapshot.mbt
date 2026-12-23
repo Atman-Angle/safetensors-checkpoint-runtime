@@ -22,7 +22,7 @@ fn read_sparse(path : String, meter : @meter.Meter) -> Unit raise {
       fail("snapshot changed")
     }
   } else if action == 80 {
-    // POSIX permits append. A stale snapshot must now fail.
+    // POSIX permits an append or overwrite. A stale snapshot must now fail.
     try checkpoint.read_raw("tail") catch {
       Source(error=SourceChanged(returned=0UL, ..), ..) => ()
       e => raise e

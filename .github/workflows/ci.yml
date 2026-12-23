@@ -52,6 +52,9 @@ jobs:
         run: ./.github/install-moon.ps1
       - run: moon version --all
       - run: python -m pip install -r fixtures/requirements.txt
+      - run: moon fmt --check --target-dir target/moon
+      - run: moon check --target native --target-dir target/moon --deny-warn
+      - run: moon check --target js --target-dir target/moon --deny-warn
       - run: moon test --target native --target-dir target/moon --deny-warn
       - run: moon build cli --target native --target-dir target/moon --deny-warn
       - name: Verify CLI against disk fixtures
@@ -71,8 +74,7 @@ jobs:
           } else {
             python -B fixtures/check_runtime.py
           }
-      - if: runner.os == 'Linux'
-        run: moon test --target js --target-dir target/moon --deny-warn
+      - run: moon test --target js --target-dir target/moon --deny-warn
       - name: Verify generated fixtures and downstream GPT-2 snapshot
         if: runner.os == 'Linux'
         shell: bash

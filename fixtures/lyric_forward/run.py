@@ -1,4 +1,4 @@
-"""Run a fresh Mooncakes consumer and an independent CPU reference."""
+"""Compare a fresh Mooncakes or local checkout consumer with a CPU reference."""
 
 import argparse
 import hashlib
@@ -22,6 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--download", action="store_true")
+    parser.add_argument("--local", action="store_true", help="Use the runtime in this checkout.")
     args = parser.parse_args()
     model = args.directory.resolve()
     verify_files(model, args.download)
@@ -49,7 +50,13 @@ def main():
             shutil.copyfile(HERE / name, root / name)
         manifest = root / "moon.mod"
         manifest.write_text('name = "consumer/lyric_forward"\nversion = "0.1.0"\n')
-        subprocess.run(["moon", "add", PACKAGE], cwd=root, check=True)
+        if args.local:
+            checkout = json.dumps(HERE.parents[1].as_posix(), ensure_ascii=False)
+            (root / "moon.work").write_text(f'members = [".", {checkout}]\n', encoding="utf-8")
+            with manifest.open("a", encoding="utf-8") as stream:
+                stream.write(f'import {{ "{PACKAGE}" }}\n')
+        else:
+            subprocess.run(["moon", "add", PACKAGE], cwd=root, check=True)
         if f'"{PACKAGE}"' not in manifest.read_text():
             raise RuntimeError("unexpected dependency version")
         subprocess.run(
@@ -57,14 +64,24 @@ def main():
             cwd=root,
             check=True,
         )
+        build = root / "_build/native/release/build"
+        if args.local:
+            build = build / "consumer/lyric_forward"
+        binary = build / "lyric_forward.exe"
+        if not binary.exists():
+            binary = build / "lyric_forward"
+        binary = binary.resolve(strict=True)
         for script in ("reference.py", "compare.py"):
+            command = [sys.executable, "-B", script, model]
+            if script == "compare.py":
+                command.append(binary)
             subprocess.run(
-                [sys.executable, "-B", script, model],
+                command,
                 cwd=root,
                 check=True,
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
             )
-        output = HERE.parents[1] / "target" / "lyric-forward"
+        output = HERE.parents[1] / "target" / ("lyric-forward-local" if args.local else "lyric-forward")
         output.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "results.json", output / "results.json")
         print(output / "results.json")

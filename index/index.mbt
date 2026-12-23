@@ -94,7 +94,7 @@ fn unsafe_shard_reason(name : String) -> String? {
     return Some("empty shard name")
   }
   for index in 0..<length {
-    if name.get(index).unwrap_or(0) < 0x20 {
+    if name.get(index).unwrap_or(0) is (0..<=0x1f | 0x7f..<=0x9f) {
       return Some("control character in shard name")
     }
   }
@@ -124,10 +124,14 @@ fn unsafe_shard_reason(name : String) -> String? {
   if last == 0x2e || last == 0x20 {
     return Some("trailing dot or space in shard name")
   }
-  let stem = name[:name.find_code_unit(0x2e).unwrap_or(length)]
-    .trim_end(chars=" ")
-    .to_owned()
-    .to_lower()
+  let base = name[:name.find_code_unit(0x2e).unwrap_or(length)].trim_end(
+    chars=" ",
+  )
+  // The longest reserved device stem is CONOUT$.
+  if base.length() > 7 {
+    return None
+  }
+  let stem = base.to_owned().to_lower()
   if stem == "con" ||
     stem == "prn" ||
     stem == "aux" ||

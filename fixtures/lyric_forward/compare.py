@@ -10,7 +10,8 @@ import numpy as np
 if not __debug__:
     raise RuntimeError("Assertions required")
 root = Path(sys.argv[1]).resolve()
-exe = Path("_build/native/release/build/lyric_forward.exe").resolve(strict=True)
+binary = sys.argv[2] if len(sys.argv) > 2 else "_build/native/release/build/lyric_forward.exe"
+exe = Path(binary).resolve(strict=True)
 index = root / "model.safetensors.index.json"
 
 

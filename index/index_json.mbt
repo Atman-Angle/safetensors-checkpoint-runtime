@@ -89,12 +89,10 @@ fn IndexParser::number_digits(self : IndexParser) -> Unit raise IndexError {
 }
 
 ///|
-fn IndexParser::check_leading_zero(
-  self : IndexParser,
-  start : Int32,
-) -> Unit raise IndexError {
-  if self.peek() == 0x30 && self.text.get(start + 1) is Some(0x30..<=0x39) {
-    raise Json(position=start, reason="leading zero in JSON number")
+fn IndexParser::check_leading_zero(self : IndexParser) -> Unit raise IndexError {
+  if self.peek() == 0x30 &&
+    self.text.get(self.position + 1) is Some(0x30..<=0x39) {
+    raise Json(position=self.position, reason="leading zero in JSON number")
   }
 }
 
@@ -115,8 +113,7 @@ fn IndexParser::unsigned(
     }
     raise InvalidIndex(field~, reason="expected an unsigned JSON integer")
   }
-  let start = self.position
-  self.check_leading_zero(start)
+  self.check_leading_zero()
   let mut value = 0UL
   let mut overflow = false
   while self.peek() is (0x30..<=0x39) {
@@ -157,9 +154,8 @@ fn IndexParser::number(self : IndexParser) -> Unit raise IndexError {
   if self.peek() == 0x2d {
     self.position += 1
   }
-  let start = self.position
+  self.check_leading_zero()
   self.number_digits()
-  self.check_leading_zero(start)
   if self.peek() == 0x2e {
     self.position += 1
     self.number_digits()
@@ -298,6 +294,14 @@ fn IndexParser::weight_map(
     while true {
       self.skip_whitespace()
       let position = self.position
+      if self.peek() != 0x22 {
+        raise Json(position~, reason="expected a JSON string")
+      }
+      enforce_limit(
+        "index entries",
+        weight_map.length().to_uint64() + 1UL,
+        limits.max_entries,
+      )
       let tensor = self.string()
       if weight_map.contains(tensor) {
         raise DuplicateKey(position~, key=tensor)
@@ -307,11 +311,6 @@ fn IndexParser::weight_map(
       if unsafe_shard_reason(shard) is Some(reason) {
         raise UnsafeShardName(tensor~, shard~, reason~)
       }
-      enforce_limit(
-        "index entries",
-        weight_map.length().to_uint64() + 1UL,
-        limits.max_entries,
-      )
       weight_map[tensor] = shard
       if self.take(0x7d) {
         break

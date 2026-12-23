@@ -20,22 +20,34 @@ fn inspect_or_check(
   let native = @native.FileSource::open(args.path) catch {
     error => raise Failure(file_error(args.path, error))
   }
-  let input = meter.watch(native, index=args.sharded)
   let contract = match args.contract_path {
     Some(path) => Some(load_contract(path))
     None => None
   }
   let output_budget : OutputBudget = { remaining: output_maximum, }
   if args.sharded {
+    let input = IndexInput::{ file: native, binary: false, }
     let resolver = @meter.LocalResolver::{ index_path: args.path, meter, }
     let checkpoint = @shard.ShardedCheckpoint::open(
-      input,
+      meter.watch(input, index=true),
       resolver,
       limits=args.limits,
       index_limits=args.index_limits,
       budget=args.budget,
     ) catch {
-      error => raise Failure(shard_error(error, args.path))
+      error => {
+        if input.binary {
+          raise Failure(
+            index_error(
+              @index.InvalidIndex(
+                field="index",
+                reason="expected a JSON index, found a binary prefix (try --kind single)",
+              ),
+            ),
+          )
+        }
+        raise Failure(shard_error(error, args.path))
+      }
     }
     let budget = {
       ..args.budget,
@@ -87,7 +99,7 @@ fn inspect_or_check(
     }
   } else {
     let checkpoint = @runtime.Checkpoint::open(
-      input,
+      meter.watch(native),
       limits=args.limits,
       budget=args.budget,
     ) catch {

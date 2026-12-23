@@ -85,7 +85,26 @@ def differential(cli, directory):
         print(case, "python_ok", accepted, "runtime", category or "accepted")
 
 
-def snapshot(probe, directory):
+def chunk_boundary(cli, directory):
+    # The closing brace requires a second Native transfer. The public
+    # ByteSource still sees a single exact header range after the prefix.
+    size = 32 * 1024 * 1024 + 1
+    path = directory / "chunk-boundary.safetensors"
+    with path.open("wb") as stream:
+        stream.write(size.to_bytes(8, "little"))
+        stream.write(b"{")
+        stream.write(b" " * (size - 2))
+        stream.write(b"}")
+    report = invoke(cli, "inspect", path, "--max-range-bytes", size)
+    assert report["tensors"] == [] and report["total_size"] == "0"
+    check_ranges(report, (None, 0, 8), (None, 8, size))
+    limited = invoke(cli, "inspect", path, "--max-range-bytes", size - 1, status=1)
+    assert limited["error"]["category"] == "Limit"
+    check_ranges(limited, (None, 0, 8))
+    print("Native chunk boundary PASS", size, "bytes, exact and one-byte-short budgets")
+
+
+def snapshot(probe, directory, *, overwrite=False):
     path = directory / "large.safetensors"
     gap = 2**32 + 17
     prefix = tensors({"padding": tensor("U8", [gap], 0, gap),
@@ -110,6 +129,16 @@ def snapshot(probe, directory):
                 except PermissionError:
                     pass
                 reply = "W"
+            elif overwrite:
+                before = path.stat()
+                with path.open("r+b") as f:
+                    f.seek(offset)
+                    f.write(b"FAIL")
+                after = path.stat()
+                assert before.st_size == after.st_size == offset + 4
+                print("same mtime and ctime", (before.st_mtime_ns, before.st_ctime_ns)
+                      == (after.st_mtime_ns, after.st_ctime_ns))
+                reply = "P"
             else:
                 with path.open("ab") as f:
                     f.write(b"!")
@@ -129,7 +158,8 @@ def snapshot(probe, directory):
         (0, 8, 8), (8, len(prefix) - 8, len(prefix) - 8),
         (offset, 4, 4), (offset, 4, 4 if reply == "W" else 0)]
     assert result["stats"]["payload_bytes"] == ("8" if reply == "W" else "4")
-    print("write denied" if reply == "W" else "SourceChanged", json.dumps(result))
+    change = "overwrite" if overwrite else "append"
+    print("write denied" if reply == "W" else "SourceChanged", change, json.dumps(result))
 
 
 def benchmark(probe, root, download):
@@ -177,7 +207,10 @@ def main():
                 (saved / path.name).write_bytes(path.read_bytes())
             print("Retained seed corpus", saved)
             raise
+        chunk_boundary(executable("cli"), directory)
         snapshot(probe, directory)
+        if platform.system() == "Linux":
+            snapshot(probe, directory, overwrite=True)
     if args.model:
         benchmark(probe, args.model.resolve(), args.download)
 

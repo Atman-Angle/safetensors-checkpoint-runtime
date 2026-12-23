@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Reject malformed numbers in discarded index metadata and DEL or C1 controls
+  in shard names. Enforce the mapping limit before decoding an excess entry.
+- Stop the CLI at the binary prefix when a SafeTensors file is passed as JSON.
+- Complete large Native transfers in chunks. Linux now requires inotify and
+  access to `/proc/self/fd` to detect same-length writes within a timestamp tick.
+- Test the checkout with the Lyric forward runner's `--local` mode. Run format,
+  Native and JS checks on both CI operating systems.
+
 ## 0.1.0
 
 - Measure per-file payload overlap and include bounded JSON read traces.

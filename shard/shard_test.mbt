@@ -732,7 +732,10 @@ test "D-06 cache admission and payload budget at adjacent byte limits" {
     let _ = checkpoint.tensor("gamma")
     let cached = capacity >= size
     let metadata = if cached { 0UL } else { shard_two_data_offset() }
-    let budget : @format.ReadBudget = { max_range_bytes: 200UL, max_total_bytes: metadata + 3UL, }
+    let budget : @format.ReadBudget = {
+      max_range_bytes: 200UL,
+      max_total_bytes: metadata + 3UL,
+    }
     try checkpoint.read_raw("gamma", budget~) catch {
       Payload(error=Limit(stats~, ..), ..) => assert_eq(stats.range_reads, 0UL)
       _ => fail("expected a payload limit")

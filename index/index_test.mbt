@@ -189,6 +189,23 @@ test "D-01 accepts padded, pretty-printed and byte-order-marked indexes" {
 }
 
 ///|
+test "D-02 validates the integer part of discarded metadata numbers" {
+  let prefix = b"{\"metadata\":{\"total_size\":0,\"extra\":[{\"number\":"
+  let suffix = b"}]},\"weight_map\":{}}"
+  for number in [b"00", b"01", b"-02.0", b"01e3", b"-00E-1"] {
+    guard parse_result(prefix + number + suffix)
+      is Err(@index.Json(position~, reason="leading zero in JSON number")) else {
+      fail("expected a leading zero error")
+    }
+    let sign = if number[0] == b'-' { 1 } else { 0 }
+    assert_eq(position, prefix.length() + sign)
+  }
+  for number in [b"0", b"-0", b"0.01", b"-0.0e+02", b"0e2", b"10.01E-01"] {
+    assert_true(parse_result(prefix + number + suffix) is Ok(_))
+  }
+}
+
+///|
 test "D-02 rejects duplicate keys inside discarded metadata values" {
   assert_true(
     parse_result(
@@ -201,6 +218,15 @@ test "D-02 rejects duplicate keys inside discarded metadata values" {
 
 ///|
 test "D-03 rejects a control character in a shard name" {
+  for shard in ["a\u007f", "\u0080.bin", "x\u009b.bin", "\u009f"] {
+    assert_true(
+      parse_result(index_with_shard(shard))
+      is Err(
+        @index.UnsafeShardName(reason="control character in shard name", ..),
+      ),
+    )
+  }
+  assert_true(parse_result(index_with_shard("模型\u00a0.bin")) is Ok(_))
   guard parse_result(
       b"{\"metadata\":{\"total_size\":8},\"weight_map\":{" +
       b"\"alpha\":\"model\\u0000.safetensors\"}}",
@@ -274,6 +300,20 @@ test "D-03 keeps unknown metadata values and bounds their nesting" {
 ///|
 test "D-03 enforces index size and read budgets before reading" {
   let base = @index.IndexLimits::default()
+  assert_true(
+    parse_result(
+      b"{\"metadata\":{\"total_size\":0},\"weight_map\":{\"x\":\"a\", }}",
+      limits={ ..base, max_entries: 1UL, },
+    )
+    is Err(@index.Json(..)),
+  )
+  assert_true(
+    parse_result(index_with_shard("../bad"), limits={
+      ..base,
+      max_entries: 0UL,
+    })
+    is Err(@index.Limit(resource="index entries", actual=1UL, maximum=0UL)),
+  )
   let size = index_valid().length().to_uint64()
   let source = @testsupport.RecordingSource::new(
     @source.BytesSource::new(index_valid()),

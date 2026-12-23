@@ -197,9 +197,12 @@ D-06 checks cache admission at adjacent file sizes and retries after a budget
 failure on both backends.
 
 Use a sparse-capable temporary filesystem. Windows uses fsutil sparse setflag.
+The chunk test places the final JSON brace one byte past 32 MiB. It checks
+the exact header range and rejects a budget one byte smaller before that read.
 A child process reads four bytes at offset 4,294,967,473 while holding the
 file open. Windows must deny a second writer. POSIX must report SourceChanged
-after an append. The process handle or descriptor count must return to baseline
+after an append. Linux also tests a same-length overwrite at the tail.
+The process handle or descriptor count must return to baseline
 before exit. These tests run on Windows and Linux in CI.
 
 The optional model run (also on Linux PRs) measures two complete traversals

@@ -28,8 +28,12 @@ your model. See [CLI options and exit codes](#native-cli).
 | Open a multi-file export | [Shard resolver and limits](#sharded-checkpoints) |
 | Detect missing names or incompatible shapes before loading | [Checkpoint contracts](#checkpoint-contracts) |
 | Check a real BF16 model against Python | [Lyric-135M reproduction and results](guides/validation.md#full-forward-pass) |
+| Compare existing MoonBit readers | [Reader behavior and migration](guides/validation.md#reader-comparison) |
 
 ## Install 0.1.0
+
+This installs the published release. See [Unreleased](CHANGELOG.md#unreleased)
+for differences in this checkout, including Linux snapshot monitoring.
 
 From a MoonBit project, run the following command.
 
@@ -220,10 +224,11 @@ returns the declared `metadata.total_size`. The document must contain exactly
 and unknown metadata keys are validated and discarded. Leading and trailing
 JSON whitespace and a leading byte order mark are accepted. Duplicate keys,
 malformed JSON, unknown top-level fields, oversized documents, and exhausted
-budgets raise structured `IndexError`s.
+budgets raise structured `IndexError`s. Number syntax is checked even in
+discarded metadata. The entry limit applies before decoding another mapping.
 
 Every shard name is validated while parsing. Absolute paths, drive letters,
-path separators, colons, control characters, empty names, `.`, `..`, names
+path separators, colons, C0 and C1 controls, DEL, empty names, `.`, `..`, names
 ending in a dot or space, and Windows reserved device names raise
 `UnsafeShardName` before any shard is opened. Reserved names include `CONIN$`,
 `CONOUT$`, and `COM` or `LPT` followed by `¹`, `²`, or `³`, with or without an
@@ -328,6 +333,12 @@ paths ending in `.json` and a single checkpoint for other paths. Use
 index in both directions and checks the declared payload total. Pass
 `--allow-larger-declared-total` for exporters that count backing storage.
 
+For an index longer than eight bytes the CLI checks the first eight bytes
+within the logical index request. A NUL there stops the transfer and returns
+`Index/invalid_index`. A mislabeled SafeTensors file therefore contributes
+eight returned bytes to the trace even though the request covers the index
+size. The library's `parse_index` expects callers to supply a JSON source.
+
 The contract file is a UTF-8 JSON object containing a `required` array. Each
 entry has exactly `name`, `dtype`, and `shape`. A shape dimension can be an
 unsigned decimal JSON integer or a decimal string in the UInt64 range.
@@ -388,9 +399,16 @@ inventory and contract report entries. If the budget is exceeded, it reports
 pins a regular file with a read-only handle and rejects a link at the final
 path component. Windows opens the file without sharing write or delete
 access. POSIX checks file identity, size, and timestamps before and after
-reads. Keep the checkpoint files and directory stable for the entire
-operation. A multi-file checkpoint requires all shards to come from one
-immutable revision.
+reads. Large reads use up to 32 MiB per system call within one logical range.
+
+On Linux each open source also uses one [inotify](https://man7.org/linux/man-pages/man7/inotify.7.html)
+instance and an extra descriptor to catch writes within one timestamp tick.
+The watch uses `/proc/self/fd`. If setup fails, opening the file returns
+`FileIo`. Include cached shards when sizing descriptor and inotify limits.
+Keep the checkpoint and its directory stable for the entire operation.
+Use an immutable local revision for all shards. Concurrent memory-mapped
+writes and remote filesystem changes can escape notification. Reopen the
+entire checkpoint after `SourceChanged` and discard partial results.
 
 For a metadata-only shard inventory in library code, use
 `ShardedCheckpoint::inspect(visit, budget~, allow_larger_declared_total~)`.

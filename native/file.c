@@ -77,6 +77,11 @@ static int read_at(LocalFile file, uint64_t offset, uint8_t *dest, int length) {
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <poll.h>
+#include <stdio.h>
+#include <sys/inotify.h>
+#endif
 
 typedef int LocalFile;
 #define close_file close
@@ -126,23 +131,50 @@ struct FileSnapshot {
   int opened;
 #ifdef _WIN32
   SRWLOCK lock;
+#elif defined(__linux__)
+  int events;
 #endif
 };
 
 static void release_file(void *payload) {
   struct FileSnapshot *source = payload;
+#ifdef __linux__
+  if (source->events >= 0) close(source->events);
+#endif
   if (source->opened) close_file(source->file);
 }
+
+#ifdef __linux__
+// Two writes in one filesystem timestamp tick can have identical stat data.
+// Watch the open inode, not a second resolution of the untrusted pathname.
+static int watch_file(struct FileSnapshot *source) {
+  char path[64];
+  int n = snprintf(path, sizeof path, "/proc/self/fd/%d", source->file);
+  if (n < 0 || (size_t)n >= sizeof path) return ST_IO;
+  source->events = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+  if (source->events < 0) return ST_IO;
+  if (inotify_add_watch(source->events, path,
+      IN_MODIFY | IN_ATTRIB | IN_MOVE_SELF | IN_DELETE_SELF | IN_ONESHOT) < 0)
+    return ST_IO;
+  return ST_OK;
+}
+#endif
 
 MOONBIT_FFI_EXPORT
 void *st_file_open(const uint8_t *path, int32_t *status, uint64_t *size) {
   struct FileSnapshot *source =
       moonbit_make_external_object(release_file, sizeof(*source));
   source->opened = 0;
+#ifdef __linux__
+  source->events = -1;
+#endif
   *status = open_file((const char *)path, &source->file);
   if (*status == ST_OK) {
     source->opened = 1;
     *status = snapshot_file(source->file, source->expected);
+#ifdef __linux__
+    if (*status == ST_OK) *status = watch_file(source);
+#endif
     if (*status == ST_OK) *size = source->expected[0];
   }
 #ifdef _WIN32
@@ -156,6 +188,16 @@ static int compare_snapshot(const struct FileSnapshot *source, uint64_t *size) {
   int status = snapshot_file(source->file, observed);
   if (status != ST_OK) return status;
   *size = observed[0];
+#ifdef __linux__
+  // Never drain the event. Once invalidated, this snapshot stays invalid.
+  struct pollfd event = { source->events, POLLIN, 0 };
+  int ready;
+  do {
+    ready = poll(&event, 1, 0);
+  } while (ready < 0 && errno == EINTR);
+  if (ready < 0 || (event.revents & (POLLERR | POLLNVAL))) return ST_IO;
+  if (ready) return ST_CHANGED;
+#endif
   return memcmp(source->expected, observed, sizeof observed) == 0 ? ST_OK : ST_CHANGED;
 }
 
@@ -167,14 +209,28 @@ int st_file_transfer(struct FileSnapshot *source, uint64_t offset, int length,
 #ifdef _WIN32
   AcquireSRWLockExclusive(&source->lock);
 #endif
-  int count = read_at(source->file, offset, dest, length);
+  // A logical range can exceed the platform's per-call transfer limit.
+  // Continue after positive short reads, stopping only at EOF or an error.
+  const int chunk = 32 * 1024 * 1024;
+  int count = 0;
+  int failed = 0;
+  while (count < length) {
+    int remaining = length - count;
+    int n = read_at(source->file, offset + (uint64_t)count, dest + count,
+                    remaining < chunk ? remaining : chunk);
+    if (n <= 0) {
+      failed = n < 0;
+      break;
+    }
+    count += n;
+  }
 #ifdef _WIN32
   ReleaseSRWLockExclusive(&source->lock);
 #endif
-  result[1] = count > 0 ? (uint64_t)count : 0;
+  result[1] = (uint64_t)count;
   status = compare_snapshot(source, &result[0]);
   if (status != ST_OK) return status;
-  if (count < 0) return ST_IO;
+  if (failed) return ST_IO;
   if (count != length) return ST_SHORT;
   return ST_OK;
 }

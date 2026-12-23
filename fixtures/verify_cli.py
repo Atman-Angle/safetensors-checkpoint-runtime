@@ -225,6 +225,21 @@ def diagnostics(cli):
         check_error(mistaken, "Contract", "invalid_contract")
         assert mistaken["error"]["message"] == "expected a UTF-8 JSON contract"
         check_stats(mistaken, reads=0, size=0)
+        mislabeled = directory / "weights.json"
+        shutil.copyfile(copied, mislabeled)
+        for path, options in [(mislabeled, []), (copied, ["--kind", "sharded"])]:
+            for args in [("inspect", path), ("check-contract", path, contract)]:
+                report = invoke(cli, *args, *options, status=1)
+                check_error(report, "Index", "invalid_index")
+                assert report["error"]["field"] == "index"
+                assert report["read_trace"]["ranges"] == [{
+                    "shard": None, "offset": "0", "requested": str(path.stat().st_size),
+                    "returned": "8",
+                }]
+        invoke(cli, "inspect", mislabeled, "--kind", "single")
+        limited = invoke(cli, "inspect", mislabeled, "--max-index-bytes", 1, status=1)
+        check_error(limited, "Limit", "limit_exceeded")
+        check_stats(limited, reads=0, size=0)
         compatible = directory / "only-extras.json"
         compatible.write_text('{"required":[]}', encoding="utf-8")
         for path in (copied, VALID / "model.safetensors.index.json"):
@@ -244,6 +259,17 @@ def diagnostics(cli):
             result = invoke(cli, "check-contract", copied, user_contract, status=1)
             check_error(result, "Contract", "invalid_contract")
             check_stats(result, reads=0, size=0)
+
+        malformed = directory / "invalid-metadata.index.json"
+        malformed.write_text(
+            '{"metadata":{"total_size":0,"extra":[{"n":-01.5}]},"weight_map":{"x":"absent"}}',
+            encoding="utf-8",
+        )
+        for args in [("inspect", malformed), ("check-contract", malformed, contract)]:
+            report = invoke(cli, *args, status=1)
+            check_error(report, "Json", "invalid_json")
+            assert report["error"]["position"] == malformed.read_text().index("01.5")
+            check_ranges(report, (None, 0, malformed.stat().st_size))
 
         duplicate = directory / "large-duplicate.safetensors"
         name = "x" * 1023 + "😀" + "y" * 8000
