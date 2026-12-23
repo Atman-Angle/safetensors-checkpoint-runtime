@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from check_lyric import BASE, verify_files  # noqa: E402
 
-PACKAGE = "Atman-Angle/safetensors-checkpoint-runtime@0.1.0"
+PACKAGE = "Atman-Angle/safetensors-checkpoint-runtime@0.1.1"
 
 
 def main():

@@ -66,7 +66,7 @@ def stage_workspace(workspace, runtime_root):
     (workspace / "moon.mod").write_text(
         'name = "QUHONGYE-gif/modelhub"\n'
         'version = "0.1.0"\n'
-        'import { "Atman-Angle/safetensors-checkpoint-runtime@0.1.0" }\n',
+        'import { "Atman-Angle/safetensors-checkpoint-runtime@0.1.1" }\n',
         encoding="utf-8",
     )
     packages = {

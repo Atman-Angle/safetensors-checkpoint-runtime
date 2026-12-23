@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Reject malformed numbers in discarded index metadata and DEL or C1 controls
   in shard names. Enforce the mapping limit before decoding an excess entry.

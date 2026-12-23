@@ -59,7 +59,7 @@ $LASTEXITCODE
   Set-Location ../weight-demo
   'name = "demo/weights"' | Set-Content -Encoding utf8 moon.mod
   'version = "0.1.0"' | Add-Content -Encoding utf8 moon.mod
-  moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.0
+  moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.1
 }
 ```
 
@@ -126,6 +126,6 @@ moon run . --target native --deny-warn
 
 回到仓库根目录。只想验证按名读取时，按[文件对照步骤](validation.md#from-file-offsets-to-values)下载固定版本的 Lyric-135M 并与 Python 比较。想确认权重能用于计算时，按[完整前向步骤](validation.md#full-forward-pass)建立独立 Python 环境并执行 `run.py`。两步可共用同一份约 269 MB 的模型。
 
-前向示例使用 Mooncakes 0.1.0 读取五个分片的全部 272 个 BF16 张量。检查两组输入各 196,608 个输出值，要求最大绝对误差不超过 0.001，且每个位置的最高分词元一致。成功后查看 `target/lyric-forward/results.json`。此示例使用固定词元，不包含分词或文本生成。
+前向示例使用 Mooncakes 0.1.1 读取五个分片的全部 272 个 BF16 张量。检查两组输入各 196,608 个输出值，要求最大绝对误差不超过 0.001，且每个位置的最高分词元一致。成功后查看 `target/lyric-forward/results.json`。此示例使用固定词元，不包含分词或文本生成。
 
 [英文 API 与 CLI 参考](../README.md) · [验收记录与真实模型复现](validation.md)

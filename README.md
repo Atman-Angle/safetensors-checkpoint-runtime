@@ -3,7 +3,7 @@
 A MoonBit library for reading named tensors from single-file and sharded
 SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
-[中文使用指南](guides/usage.zh-CN.md) · [Mooncakes](https://mooncakes.io/docs/Atman-Angle/safetensors-checkpoint-runtime) · [Release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.0) · [Validation results](guides/validation.md)
+[中文使用指南](guides/usage.zh-CN.md) · [Mooncakes](https://mooncakes.io/docs/Atman-Angle/safetensors-checkpoint-runtime) · [Release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/latest) · [Validation results](guides/validation.md)
 
 ## Try it with a local file
 
@@ -30,15 +30,12 @@ your model. See [CLI options and exit codes](#native-cli).
 | Check a real BF16 model against Python | [Lyric-135M reproduction and results](guides/validation.md#full-forward-pass) |
 | Compare existing MoonBit readers | [Reader behavior and migration](guides/validation.md#reader-comparison) |
 
-## Install 0.1.0
-
-This installs the published release. See [Unreleased](CHANGELOG.md#unreleased)
-for differences in this checkout, including Linux snapshot monitoring.
+## Install 0.1.1
 
 From a MoonBit project, run the following command.
 
 ```powershell
-moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.0
+moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.1
 ```
 
 [The standalone consumer](fixtures/check_install.py) creates a new project,

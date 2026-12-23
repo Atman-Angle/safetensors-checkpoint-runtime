@@ -1,8 +1,8 @@
-# Validation record · v0.1.0
+# Validation records
 
-[中文使用指南](usage.zh-CN.md) · [Release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.0) · [Test procedures](../fixtures/README.md)
+[中文使用指南](usage.zh-CN.md) · [Latest release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/latest) · [Test procedures](../fixtures/README.md)
 
-## What ran where
+## v0.1.0 release record
 
 | Evidence | Scope and result |
 | --- | --- |
