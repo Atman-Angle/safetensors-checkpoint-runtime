@@ -15,7 +15,7 @@
 The release source is [eb1ec19](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/commit/eb1ec19f74aa0ff1f323b584ac9aca2394c80b96).
 The Mooncakes package SHA-256 recorded at publication was
 `f5d5d51633a4fd8022cb278f13937b94e7ff87ebdf1e1d463a276e13d4bd5b2c`.
-See [release commands](../README.md#reproduce-the-release-checks) for a clean checkout.
+See the [v0.1.0 release commands](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/blob/eb1ec19f74aa0ff1f323b584ac9aca2394c80b96/README.md#reproduce-the-release-checks) for a clean checkout of that revision.
 The forward runner was added after the release. Use the checkout containing this guide to run it.
 macOS remains unverified.
 

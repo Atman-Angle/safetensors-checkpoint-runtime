@@ -60,14 +60,44 @@ jobs:
       - name: Verify CLI against disk fixtures
         shell: pwsh
         run: |
-          $cli = 'target/moon/native/debug/build/cli/cli'
-          if (Test-Path "$cli.exe") { $cli += '.exe' }
+          $cli = './target/moon/native/debug/build/cli/cli.exe'
           python -B fixtures/verify_cli.py $cli
+      - name: Verify README quickstart from a public clone
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GIT_TERMINAL_PROMPT = '0'
+          $clone = Join-Path $env:RUNNER_TEMP 'public-quickstart'
+          git -c credential.helper= clone --no-checkout "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" $clone
+          Set-Location -LiteralPath $clone
+          git -c credential.helper= fetch --no-tags origin $env:GITHUB_SHA
+          git checkout --detach $env:GITHUB_SHA
+          moon build cli --target native --target-dir target/moon --deny-warn
+          $cli = './target/moon/native/debug/build/cli/cli.exe'
+          $file = 'fixtures/acceptance/single.safetensors'
+          & $cli inspect $file
+          $inventory = & $cli inspect $file --json | ConvertFrom-Json
+          if (!$inventory.ok -or ($inventory.tensors.name -join ',') -ne 'scalar,bf16,matrix') {
+            throw 'Expected the three quickstart tensors'
+          }
+          $matching = & $cli check-contract $file fixtures/acceptance/contract.json --extra reject --json
+          $matching
+          $report = $matching | ConvertFrom-Json
+          if (!$report.ok -or $report.read_stats.payload_bytes -ne '0') {
+            throw 'Expected a passing contract with zero payload bytes'
+          }
+          $PSNativeCommandUseErrorActionPreference = $false
+          & $cli check-contract $file fixtures/acceptance/contract-mismatch.json --json
+          $status = $LASTEXITCODE
+          if ($status -ne 1) { throw "Expected exit code 1, got $status" }
+          "README quickstart ($env:RUNNER_OS, $env:GITHUB_SHA): three tensors, passing contract with 0 payload bytes, mismatched contract exit 1." >> $env:GITHUB_STEP_SUMMARY
+          exit 0
       - run: python -B fixtures/test_lyric_checks.py
       - name: Verify runtime boundaries
         shell: pwsh
         run: |
-          if ($IsLinux -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+          if ($IsLinux -and ($env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:GITHUB_REF -eq 'refs/heads/main')) {
             python -B fixtures/check_runtime.py --model "$env:RUNNER_TEMP/lyric" --download
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             python -B fixtures/check_lyric.py "$env:RUNNER_TEMP/lyric" > "$env:RUNNER_TEMP/lyric-report.json"
@@ -75,6 +105,13 @@ jobs:
             python -B fixtures/check_runtime.py
           }
       - run: moon test --target js --target-dir target/moon --deny-warn
+      - name: Upload Lyric-135M comparison
+        if: runner.os == 'Linux' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v4
+        with:
+          name: lyric-135m-${{ github.sha }}
+          path: ${{ runner.temp }}/lyric-report.json
+          if-no-files-found: error
       - name: Verify generated fixtures and downstream GPT-2 snapshot
         if: runner.os == 'Linux'
         shell: bash

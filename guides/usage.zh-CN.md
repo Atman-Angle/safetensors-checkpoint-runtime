@@ -1,6 +1,6 @@
 # 用 MoonBit 读取 SafeTensors 权重
 
-想先看文件里有哪些张量，可以直接跑第一节。要在自己的程序里读数值，按第二节建立一个独立项目。两条路径都只需 MoonBit 工具链和 Native 编译环境，无需 Python、GPU 或模型服务。下文使用 PowerShell 7，验证版本为 MoonBit 0.1.20261126。
+想先看文件里有哪些张量，可以直接跑第一节。要在自己的程序里读数值，按第二节建立一个独立项目。两条路径都只需 MoonBit 工具链和 Native 编译环境，无需 Python、GPU 或模型服务。下文使用 Windows 或 Linux 上的 PowerShell 7，工具链版本为 MoonBit 0.1.20261218（`moonc v1.0.0-rc3+59b6157b9`）。编译器与标准库的固定下载地址和校验值见 [CI 安装脚本](../.github/install-moon.ps1)。
 
 ## 1. 用 CLI 检查文件
 
@@ -10,11 +10,11 @@
 git clone https://github.com/Atman-Angle/safetensors-checkpoint-runtime.git
 Set-Location safetensors-checkpoint-runtime
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli.exe'
+$cli = './target/moon/native/debug/build/cli/cli.exe'
 & $cli inspect fixtures/acceptance/single.safetensors
 ```
 
-如果构建输出路径不同，以 Moon 打印的路径为准。你应看到三个张量。`scalar` 是 F32 标量，`bf16` 是长度为 3 的向量，`matrix` 是 2×2 的 F16 矩阵。两次读取共返回 192 字节，`payload_bytes` 为 0。
+固定的工具链在 Windows 和 Linux 上都生成 `cli.exe`。你应看到三个张量。`scalar` 是 F32 标量，`bf16` 是长度为 3 的向量，`matrix` 是 2×2 的 F16 矩阵。两次读取共返回 192 字节，`payload_bytes` 为 0。
 
 分片模型请传入索引，保持分片与索引在同一目录。下面把 JSON 转成 PowerShell 对象。
 

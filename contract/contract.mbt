@@ -24,9 +24,9 @@ pub fn TensorRequirement::shape(self : TensorRequirement) -> Array[UInt64] {
 
 ///|
 /// Requirements are immutable and checked in declaration order.
-pub struct Contract {
-  priv required : Array[TensorRequirement]
-  priv entries_by_name : Map[String, Array[Int32]]
+struct Contract {
+  required : Array[TensorRequirement]
+  entries_by_name : Map[String, Array[Int32]]
 }
 
 ///|
