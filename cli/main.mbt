@@ -55,21 +55,33 @@ fn inspect_or_check(
     }
     let allow_larger_declared_total = args.allow_larger_declared_total
     if contract is Some(contract) {
-      let report = checkpoint.check_contract(
-        contract,
-        policy=args.policy,
-        budget~,
-        allow_larger_declared_total~,
+      let report = Diagnostics::new(contract, output_budget)
+      let mut visited = 0
+      ignore(
+        checkpoint.inspect(
+          (spec, shard) => {
+            visited += 1
+            report.observe(spec, Some(shard))
+          },
+          budget~,
+          allow_larger_declared_total~,
+        ) catch {
+          error => {
+            let diagnostic = shard_error(error, args.path)
+            if error
+              is @shard.Index(@index.InvalidIndex(field="total_size", ..)) {
+              locate_overflow(diagnostic, checkpoint.index, visited)
+            }
+            raise Failure(diagnostic)
+          }
+        },
       )
-      if report.validation_error is Some(error) {
-        let diagnostic = shard_error(error, args.path)
-        if report.validation_location is Some(location) {
-          ignore(located(diagnostic, "tensor", @json.to_json(location.tensor)))
-          ignore(located(diagnostic, "shard", @json.to_json(location.shard)))
-        }
-        raise Failure(diagnostic)
-      }
-      finish_contract(response, report)
+      finish_contract(
+        response,
+        report,
+        checkpoint.index.iter_entries().map(item => (item.0, Some(item.1))),
+        args.policy,
+      )
     } else {
       let tensors = []
       let mut overflowed = false
@@ -106,9 +118,20 @@ fn inspect_or_check(
       error => raise Failure(format_error(error))
     }
     if contract is Some(contract) {
+      let report = Diagnostics::new(contract, output_budget)
+      for name, _ in report.entries {
+        if checkpoint.header.tensor(name) is Some(spec) {
+          report.observe(spec, None)
+        }
+        if report.overflow {
+          break
+        }
+      }
       finish_contract(
         response,
-        checkpoint.check_contract(contract, policy=args.policy),
+        report,
+        checkpoint.header.iter_tensors().map(spec => (spec.name, None)),
+        args.policy,
       )
     } else {
       response["tensors"] = Json::array(
@@ -129,12 +152,17 @@ fn inspect_or_check(
 }
 
 ///|
-fn[E] finish_contract(
+fn finish_contract(
   response : Map[String, Json],
-  report : @contract.ContractReport[E],
+  report : Diagnostics,
+  inventory : Iter[(String, String?)],
+  policy : @contract.ContractPolicy,
 ) -> Int32 raise CliError {
-  response["report"] = report_json(report)
-  if report.is_success() {
+  response["report"] = report.finish(inventory, policy)
+  if report.missing.is_empty() &&
+    report.dtype.is_empty() &&
+    report.shape.is_empty() &&
+    (policy != RejectExtra || report.extras.is_empty()) {
     0
   } else {
     response["error"] = issue(

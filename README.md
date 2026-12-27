@@ -244,7 +244,9 @@ ending in a dot or space, and Windows reserved device names raise
 extension.
 
 `shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~, cache_limits~)`
-binds the validated index to a `ShardResolver`. The resolver receives only
+binds the validated index to a `ShardResolver`. See the
+[two-shard resolver example](guides/usage.zh-CN.md#自定义-shardresolver)
+for a runnable Native test. The resolver receives only
 validated plain file names and returns an independent `ByteSource` for each
 shard. Bind the resolver to the same immutable checkpoint revision as the
 index so that lazy and repeated opens agree. `tensor(name, budget~)` and
@@ -401,8 +403,10 @@ The CLI exposes `--max-header-bytes`, `--max-index-bytes`, `--max-tensors`,
 `--max-rank`, `--max-elements`, `--max-range-bytes`, and `--max-total-bytes`.
 The total budget covers the index and every shard header read by the command.
 The CLI caps rank at 64 and charges a conservative 8 MiB output budget to
-inventory and contract report entries. If the budget is exceeded, it reports
-`Limit` for the `report bytes` field.
+inventory and contract report entries during collection. After overflow the
+CLI stops retaining diagnostics and finishes structural validation. Validation
+errors take precedence over `Limit` for `report bytes`. Library calls still
+return complete reports. This charge does not bound process memory.
 
 `native.FileSource::open(path)` provides a Native-only local `ByteSource`. It
 pins a regular file with a read-only handle and rejects a link at the final

@@ -16,7 +16,9 @@ fn contract_input_error(
 }
 
 ///|
-fn load_contract(path : String) -> @contract.Contract raise CliError {
+fn load_contract(
+  path : String,
+) -> Array[@contract.TensorRequirement] raise CliError {
   let source = @native.FileSource::open(path) catch {
     error => raise Failure(file_error(path, error))
   }
@@ -127,7 +129,7 @@ fn load_contract(path : String) -> @contract.Contract raise CliError {
       ),
     )
   }
-  @contract.Contract::new(required)
+  required
 }
 
 ///|
@@ -142,70 +144,4 @@ fn read_contract_range(
     Err(error) =>
       raise Failure(located(read_error(error), "file", @json.to_json(path)))
   }
-}
-
-///|
-fn[E] report_json(report : @contract.ContractReport[E]) -> Json raise CliError {
-  let budget : OutputBudget = { remaining: output_maximum, }
-  let missing = [
-    for item in report.missing => {
-      budget.require(
-        Json::object({
-          "entry": @json.to_json(item.entry),
-          "name": @json.to_json(item.requirement.name),
-          "dtype": @json.to_json(item.requirement.dtype.code()),
-          "shape": @json.to_json(item.requirement.shape()),
-        }),
-      )
-    }
-  ]
-  let dtype = [
-    for item in report.dtype_mismatches => {
-      budget.require(
-        Json::object({
-          "entry": @json.to_json(item.entry),
-          "name": @json.to_json(item.name),
-          "shard": optional_json(item.shard),
-          "expected": @json.to_json(item.expected.code()),
-          "actual": @json.to_json(item.actual.code()),
-        }),
-      )
-    }
-  ]
-  let shape = [
-    for item in report.shape_mismatches => {
-      budget.require(
-        Json::object({
-          "entry": @json.to_json(item.entry),
-          "name": @json.to_json(item.name),
-          "shard": optional_json(item.shard),
-          "expected": @json.to_json(item.expected),
-          "actual": @json.to_json(item.actual),
-        }),
-      )
-    }
-  ]
-  fn extra(item : @contract.ExtraTensor) -> Json raise CliError {
-    budget.require(
-      Json::object({
-        "name": @json.to_json(item.name),
-        "shard": optional_json(item.shard),
-      }),
-    )
-  }
-  Json::object({
-    "missing": Json::array(missing),
-    "dtype_mismatches": Json::array(dtype),
-    "shape_mismatches": Json::array(shape),
-    "extra_warnings": Json::array(
-      [
-        for item in report.extra_warnings => extra(item)
-      ],
-    ),
-    "extra_errors": Json::array(
-      [
-        for item in report.extra_errors => extra(item)
-      ],
-    ),
-  })
 }
