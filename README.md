@@ -15,8 +15,7 @@ included. No Python or model download is required.
 git clone https://github.com/Atman-Angle/safetensors-checkpoint-runtime.git
 Set-Location safetensors-checkpoint-runtime
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli'
-if ($IsWindows) { $cli += '.exe' }
+$cli = './target/moon/native/debug/build/cli/cli.exe'
 & $cli inspect fixtures/acceptance/single.safetensors
 & $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --extra reject --json
 & $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract-mismatch.json --json
@@ -151,7 +150,7 @@ must discard the destination after a failed transfer.
 
 Run the same in-memory suite on Native and JavaScript from the repository root.
 The JavaScript run uses Node.js. The suite was verified with MoonBit
-`0.1.20261126` and Node.js `24.11.1`.
+`0.1.20261218` (`moonc v1.0.0-rc3+59b6157b9`) and Node.js `24.11.1`.
 
 ```powershell
 moon fmt --check --target-dir target/moon
@@ -326,13 +325,12 @@ moon test --target js --target-dir target/moon --filter 'E-0*' --deny-warn
 
 ## Native CLI
 
-From the repository root, build the executable and run either command. Moon
-prints the executable path, which includes the platform's executable suffix.
+From the repository root, build the executable and run either command. The
+pinned MoonBit toolchain produces `cli.exe` on both Windows and Linux.
 
 ```powershell
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli'
-if ($IsWindows) { $cli += '.exe' }
+$cli = './target/moon/native/debug/build/cli/cli.exe'
 & $cli inspect fixtures/acceptance/single.safetensors
 & $cli inspect fixtures/acceptance/model.safetensors.index.json --json
 & $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --json

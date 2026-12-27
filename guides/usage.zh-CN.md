@@ -10,12 +10,11 @@
 git clone https://github.com/Atman-Angle/safetensors-checkpoint-runtime.git
 Set-Location safetensors-checkpoint-runtime
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli'
-if ($IsWindows) { $cli += '.exe' }
+$cli = './target/moon/native/debug/build/cli/cli.exe'
 & $cli inspect fixtures/acceptance/single.safetensors
 ```
 
-如果构建输出路径不同，以 Moon 打印的路径为准。你应看到三个张量。`scalar` 是 F32 标量，`bf16` 是长度为 3 的向量，`matrix` 是 2×2 的 F16 矩阵。两次读取共返回 192 字节，`payload_bytes` 为 0。
+固定的工具链在 Windows 和 Linux 上都生成 `cli.exe`。你应看到三个张量。`scalar` 是 F32 标量，`bf16` 是长度为 3 的向量，`matrix` 是 2×2 的 F16 矩阵。两次读取共返回 192 字节，`payload_bytes` 为 0。
 
 分片模型请传入索引，保持分片与索引在同一目录。下面把 JSON 转成 PowerShell 对象。
 

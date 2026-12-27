@@ -60,8 +60,7 @@ jobs:
       - name: Verify CLI against disk fixtures
         shell: pwsh
         run: |
-          $cli = 'target/moon/native/debug/build/cli/cli'
-          if (Test-Path "$cli.exe") { $cli += '.exe' }
+          $cli = './target/moon/native/debug/build/cli/cli.exe'
           python -B fixtures/verify_cli.py $cli
       - name: Verify README quickstart from a public clone
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
@@ -75,8 +74,7 @@ jobs:
           git -c credential.helper= fetch --no-tags origin $env:GITHUB_SHA
           git checkout --detach $env:GITHUB_SHA
           moon build cli --target native --target-dir target/moon --deny-warn
-          $cli = 'target/moon/native/debug/build/cli/cli'
-          if ($IsWindows) { $cli += '.exe' }
+          $cli = './target/moon/native/debug/build/cli/cli.exe'
           $file = 'fixtures/acceptance/single.safetensors'
           & $cli inspect $file
           $inventory = & $cli inspect $file --json | ConvertFrom-Json

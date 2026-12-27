@@ -15,7 +15,7 @@ pub(all) suberror OpenError {
 }
 
 ///|
-priv type FileHandle
+pub type FileHandle
 
 ///|
 #borrow(path, status, size)
