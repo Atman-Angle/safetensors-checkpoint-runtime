@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+- Charge the CLI contract report budget as diagnostics are collected. After the
+  limit is reached, stop retaining diagnostics and continue checking the shard
+  structure so validation errors keep their precedence. Library callers still
+  receive complete contract reports.
+- Add a runnable two-shard resolver example to the Chinese usage guide. The
+  standalone installation check compiles and tests the code from the guide.
+- Test the header and index parsers against 32 shared raw byte samples on
+  Native and JavaScript, with separate expectations for each format.
+
 ## 0.1.2
 
 - Include the complete Apache License, Version 2.0 text.
