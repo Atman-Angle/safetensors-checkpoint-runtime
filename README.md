@@ -7,18 +7,25 @@ SafeTensors checkpoints and decoding F32, F16, and BF16 weights.
 
 ## Try it with a local file
 
-Run these PowerShell commands from a checkout with MoonBit and a Native
-compiler. The tiny checkpoint is included. No Python or model download is required.
+Run these commands in PowerShell 7 on Windows or Linux with
+`moonc v1.0.0-rc3+59b6157b9` and a Native compiler. The tiny checkpoint is
+included. No Python or model download is required.
 
 ```powershell
+git clone https://github.com/Atman-Angle/safetensors-checkpoint-runtime.git
+Set-Location safetensors-checkpoint-runtime
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli.exe'
+$cli = 'target/moon/native/debug/build/cli/cli'
+if ($IsWindows) { $cli += '.exe' }
 & $cli inspect fixtures/acceptance/single.safetensors
 & $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --extra reject --json
+& $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract-mismatch.json --json
+$LASTEXITCODE
 ```
 
-Look for a scalar, a BF16 vector and an F16 matrix. The contract should
-return `ok: true` with zero payload bytes. Substitute your own file or
+Look for a scalar, a BF16 vector and an F16 matrix. The matching contract
+returns `ok: true` and `payload_bytes: "0"`. The mismatched contract returns
+exit code `1`. Substitute your own file or
 `model.safetensors.index.json` for inspection, then write a contract for
 your model. See [CLI options and exit codes](#native-cli).
 
@@ -56,10 +63,11 @@ defaults to 100,000,000 bytes. Materializing one tensor requires an indexable
 buffer. See the [fixture guide](fixtures/README.md) for exact limits tested,
 policy differences, and downstream migration.
 
-### Reproduce the release checks
+### Reproduce the current source checks
 
-Use a clean checkout of the release tag, MoonBit 0.1.20261126
-(moonc 1.0.0-rc1+3c0520448), Python 3.12.7 and Node 24.11.1.
+Use a clean checkout of `main`, MoonBit 0.1.20261218
+(`moonc v1.0.0-rc3+59b6157b9`), Python 3.12.7 and Node 24.11.1.
+The [CI installer](.github/install-moon.ps1) pins the compiler and core archives.
 Run these commands from the root. The real-model step downloads about 269 MB.
 Use a stable directory and omit --download to reuse verified files.
 
@@ -69,6 +77,9 @@ moon version --all
 python -m pip install -r fixtures/requirements.txt
 python -B fixtures/check_install.py
 python -B fixtures/test_lyric_checks.py
+moon fmt --check --target-dir target/moon
+moon check --target native --target-dir target/moon --deny-warn
+moon check --target js --target-dir target/moon --deny-warn
 moon test --target native --target-dir target/moon --deny-warn
 moon test --target js --target-dir target/moon --deny-warn
 python -B fixtures/check_lyric.py ../lyric-42da228 --download > lyric-report.json
@@ -77,7 +88,9 @@ python -B fixtures/check_modelhub.py
 ```
 
 For the CLI demonstration use the [Native commands](#native-cli) below.
-Compare the revision with its [CI run](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/workflows/ci.yml).
+The [main CI runs](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/workflows/ci.yml?query=branch%3Amain)
+show the tested source commits. The [release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.1)
+link to the rc3 acceptance snapshot and the published Mooncakes package.
 The [fixed Lyric-135M comparison](fixtures/README.md#real-bf16-checkpoint)
 checks 1,152 decoded values from different shards, two contracts and the
 full metadata, absolute ranges and raw SHA-256 of all 272 tensors. The [runtime probes](fixtures/README.md#runtime-boundaries)
@@ -318,7 +331,8 @@ prints the executable path, which includes the platform's executable suffix.
 
 ```powershell
 moon build cli --target native --target-dir target/moon --deny-warn
-$cli = 'target/moon/native/debug/build/cli/cli.exe'
+$cli = 'target/moon/native/debug/build/cli/cli'
+if ($IsWindows) { $cli += '.exe' }
 & $cli inspect fixtures/acceptance/single.safetensors
 & $cli inspect fixtures/acceptance/model.safetensors.index.json --json
 & $cli check-contract fixtures/acceptance/single.safetensors fixtures/acceptance/contract.json --json

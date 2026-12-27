@@ -44,9 +44,9 @@ pub fn IndexLimits::default() -> IndexLimits {
 ///|
 /// A validated Hugging Face style index: tensor name to shard file name, and
 /// the declared payload total.
-pub struct ShardIndex {
-  priv weight_map : Map[String, String]
-  priv total_size : UInt64
+struct ShardIndex {
+  weight_map : Map[String, String]
+  total_size : UInt64
 }
 
 ///|

@@ -1,9 +1,9 @@
 ///|
 /// A read-only local regular file pinned by a native handle. The handle is
 /// released when the last reference goes out of scope.
-pub struct FileSource {
-  priv handle : FileHandle
-  priv file_size : UInt64
+struct FileSource {
+  handle : FileHandle
+  file_size : UInt64
 }
 
 ///|
@@ -15,7 +15,7 @@ pub(all) suberror OpenError {
 }
 
 ///|
-type FileHandle
+priv type FileHandle
 
 ///|
 #borrow(path, status, size)
