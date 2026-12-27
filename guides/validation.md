@@ -78,8 +78,8 @@ The [runner](../fixtures/lyric_forward/run.py) downloads only missing files
 (about 269 MB for five shards, an index and config) and checks [SHA-256 values](../fixtures/lyric_forward/hashes.json).
 Keep this directory stable. No model repository code runs.
 
-Run in PowerShell 7 from the repository root with MoonBit 0.1.20261126,
-a Native compiler and Python 3.12. The following uses a new environment
+Run in PowerShell 7 from the repository root with
+`moonc v1.0.0-rc3+59b6157b9`, a Native compiler and Python 3.12. The following uses a new environment
 and CPU PyTorch. Allow extra disk space for the Python packages.
 
 ```powershell
@@ -118,7 +118,7 @@ and identical top-1 IDs at all four positions.
 
 ### Observed on Windows x64, 2026-12-12
 
-Python 3.12.7, PyTorch 2.5.1+cu121 on CPU, Transformers 5.0.0, NumPy 1.26.2,
+MoonBit 0.1.20261126, Python 3.12.7, PyTorch 2.5.1+cu121 on CPU, Transformers 5.0.0, NumPy 1.26.2,
 safetensors 0.7.0. See the [per-position results](../fixtures/lyric_forward/results.json).
 Each row compares 4 × 49,152 logits. Times and stdout hashes are run-specific.
 

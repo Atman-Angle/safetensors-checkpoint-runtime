@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 MODULE = "Atman-Angle/safetensors-checkpoint-runtime"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 TEST = r'''///|
 test "named F16 scalar from the installed runtime" {

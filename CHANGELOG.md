@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Include the complete Apache License, Version 2.0 text.
+- Qualify the published package with `moonc v1.0.0-rc3+59b6157b9`. Keep the
+  runtime types opaque and preserve their public methods and type names.
+- Verify the README quickstart from clean public clones on Windows and Ubuntu.
+
 ## 0.1.1
 
 - Reject malformed numbers in discarded index metadata and DEL or C1 controls
