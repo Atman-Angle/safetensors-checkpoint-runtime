@@ -213,7 +213,9 @@ fn shard_error(error : @shard.ShardError, index_path : String) -> Json {
       located(
         diagnostic,
         "file",
-        @json.to_json(@native.sibling_path(index_path, shard)),
+        @json.to_json(
+          @native.sibling_path(index_path, diagnostic_prefix(shard)),
+        ),
       )
     }
     TensorNotFound(tensor~) =>
@@ -238,18 +240,24 @@ fn[T : @json.ToJson] optional_json(value : T?) -> Json {
 ///|
 // Error fields can contain untrusted metadata much larger than a useful
 // diagnostic. Preserve the category, byte coordinates, and text prefix.
+fn diagnostic_prefix(value : String) -> String {
+  let maximum = 1024
+  guard value.get(maximum) is Some(unit) else { return value }
+  let end = if unit >= 0xdc00 && unit <= 0xdfff { maximum - 1 } else { maximum }
+  value[:end].to_owned()
+}
+
+///|
 fn bound_diagnostic(error : Json) -> Unit {
   if error is Object(fields) {
     let mut truncated = false
-    for key in ["field", "message", "tensor", "shard", "mapped_to"] {
-      if fields.get(key) is Some(String(value)) && value.length() > 1024 {
-        let mut end = 1024
-        guard value.get(end) is Some(unit) else { continue }
-        if unit >= 0xdc00 && unit <= 0xdfff {
-          end -= 1
+    for key in ["field", "message", "tensor", "shard", "mapped_to", "file"] {
+      if fields.get(key) is Some(String(value)) {
+        let prefix = diagnostic_prefix(value)
+        if prefix.length() < value.length() {
+          fields[key] = @json.to_json(prefix)
+          truncated = true
         }
-        fields[key] = @json.to_json(value[:end].to_owned())
-        truncated = true
       }
     }
     if truncated {

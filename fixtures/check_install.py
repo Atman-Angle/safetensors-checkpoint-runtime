@@ -1,5 +1,6 @@
 """Create an empty consumer and test the pinned Mooncakes release."""
 
+import argparse
 import json
 import shutil
 from pathlib import Path
@@ -99,6 +100,11 @@ def check_resolver(local):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-only", action="store_true", help="test the checkout resolver without registry access")
+    if parser.parse_args().local_only:
+        check_resolver(local=True)
+        return
     with tempfile.TemporaryDirectory(prefix="moon-consumer-") as directory:
         root = Path(directory).resolve()
         if any((p / "moon.work").exists() for p in root.parents):

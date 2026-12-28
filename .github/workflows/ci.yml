@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  release:
+    types: [published]
 
 jobs:
   repository-checks:
@@ -57,6 +59,12 @@ jobs:
       - run: moon check --target js --target-dir target/moon --deny-warn
       - run: moon test --target native --target-dir target/moon --deny-warn
       - run: moon build cli --target native --target-dir target/moon --deny-warn
+      - name: Verify resolver guide against the checkout
+        if: github.event_name != 'release'
+        run: python -B fixtures/check_install.py --local-only
+      - name: Verify published Mooncakes consumers and local resolver
+        if: github.event_name == 'release'
+        run: python -B fixtures/check_install.py
       - name: Verify CLI against disk fixtures
         shell: pwsh
         run: |

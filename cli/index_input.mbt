@@ -5,6 +5,7 @@
 priv struct IndexInput {
   file : &@source.ByteSource
   mut binary : Bool
+  mut tail_io : @source.ReadError?
 }
 
 ///|
@@ -14,6 +15,8 @@ impl @source.ByteSource for IndexInput with fn size(self) {
 
 ///|
 impl @source.ByteSource for IndexInput with fn read_range(self, offset, length) {
+  self.tail_io = None
+  self.binary = false
   if offset != 0UL || length <= 8UL {
     return self.file.read_range(offset, length)
   }
@@ -31,6 +34,11 @@ impl @source.ByteSource for IndexInput with fn read_range(self, offset, length) 
   }
   match self.file.read_range(8UL, length - 8UL) {
     Ok(tail) => Ok(prefix + tail)
+    Err(Io(..) as cause) => {
+      // The meter needs the logical count. Keep the physical cause for the CLI.
+      self.tail_io = Some(cause)
+      Err(@source.ShortRead(offset~, requested=length, returned=8UL))
+    }
     Err(ShortRead(returned~, ..)) =>
       Err(@source.ShortRead(offset~, requested=length, returned=8UL + returned))
     Err(SourceChanged(expected_size~, observed_size~, returned~, ..)) =>

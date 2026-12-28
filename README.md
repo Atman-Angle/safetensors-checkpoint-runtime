@@ -365,7 +365,9 @@ warnings preserve exit status `0`. Status `1` means a checkpoint, contract,
 input/output, or limit failure. Status `2` means invalid arguments. Text mode
 prints the summary and comparisons to stdout and the error to stderr.
 
-`--json` writes one UTF-8 JSON object to stdout on success or failure. Version 1
+`--json` writes one UTF-8 JSON object to stdout on success or failure when stdout
+is writable. If report output fails, the CLI exits with status `1` and attempts
+to report the output failure on stderr. Version 1
 contains `schema_version`, `command`, `checkpoint`, `ok`, `error`, and
 `read_stats`, with `kind` once the arguments are valid. `error` is null on
 success. On failure it contains a `category`, `code`, `message`, and applicable
@@ -385,7 +387,9 @@ positions, and contract entry indices are numbers. `read_stats` includes
 Counts cover logical nonempty ByteSource requests including the index.
 Size checks and destination capacity failures are excluded. Returned bytes
 include partial transfers reported by ShortRead or SourceChanged. Io has no
-returned count and contributes zero. These counters do not measure OS traffic.
+returned count and contributes zero. If an index tail read fails with Io,
+the diagnostic describes the failing tail range and the logical index request
+still counts the eight prefix bytes already received. These counters do not measure OS traffic.
 For each file the meter independently decodes the first eight returned bytes
 at offset zero. Every returned range contributes its overlap with the data
 area starting at 8 + header length, including repeats. The index has no payload.
