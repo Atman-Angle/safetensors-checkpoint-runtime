@@ -382,6 +382,60 @@ def limits(cli):
     print("P-04 PASS: six structural/I/O limits, shared shard budget and bounded report output")
 
 
+def output_failures(cli):
+    single = VALID / "single.safetensors"
+    for path in ("missing.safe", "x" * 5000):
+        result = subprocess.run(
+            [cli, "inspect", path], stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=15,
+        )
+        assert result.returncode == 1, result
+        summary, diagnostic, stats = result.stdout.decode("utf8").splitlines()
+        assert summary == f'Failed "{path}"', summary
+        assert diagnostic.startswith("error ") and json.loads(diagnostic[6:])["category"] == "Io"
+        assert stats.startswith("read statistics "), stats
+    print("CLI merged streams PASS: complete summary before diagnostic")
+    for args in [("inspect", single, "--json"), ("inspect", single), ("--help",)]:
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        with os.fdopen(write_fd, "wb") as output:
+            result = subprocess.run(
+                [cli, *args], stdout=output, stderr=subprocess.PIPE, timeout=15,
+            )
+        assert result.returncode == 1, (args, result)
+        assert b"could not write CLI output" in result.stderr, result
+
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    with os.fdopen(write_fd, "wb") as output:
+        result = subprocess.run(
+            [cli, "inspect"], stdout=subprocess.PIPE, stderr=output, timeout=15,
+        )
+    assert result.returncode == 1, result
+    print("CLI output failure PASS: closed stdout and stderr return status 1")
+
+    # A long escaped path makes the diagnostic exceed the platform's atomic
+    # stderr write bound. Concurrent processes must each emit one whole line.
+    long_path = "\u0080" * 1024
+    with tempfile.TemporaryDirectory() as tmp:
+        stderr_path = Path(tmp) / "shared-stderr.log"
+        with stderr_path.open("wb") as shared_stderr:
+            children = [
+                subprocess.Popen(
+                    [str(cli), "inspect", long_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=shared_stderr,
+                )
+                for _ in range(16)
+            ]
+            results = [child.wait(timeout=15) for child in children]
+        lines = stderr_path.read_bytes().splitlines()
+        expected = b"error: diagnostic too large"
+        assert results == [1] * 16, results
+        assert lines == [expected] * 16, lines
+    print("CLI concurrent stderr PASS: oversized diagnostics remain whole lines")
+
+
 def main():
     if not __debug__:
         raise RuntimeError("run with Python assertions enabled")
@@ -393,6 +447,7 @@ def main():
     check_contract(cli)
     diagnostics(cli)
     limits(cli)
+    output_failures(cli)
 
 
 if __name__ == "__main__":

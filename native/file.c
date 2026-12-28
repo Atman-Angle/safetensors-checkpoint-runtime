@@ -230,7 +230,7 @@ int st_file_transfer(struct FileSnapshot *source, uint64_t offset, int length,
   result[1] = (uint64_t)count;
   status = compare_snapshot(source, &result[0]);
   if (status != ST_OK) return status;
-  if (failed) return ST_IO;
+  if (failed) return count > 0 ? ST_SHORT : ST_IO;
   if (count != length) return ST_SHORT;
   return ST_OK;
 }

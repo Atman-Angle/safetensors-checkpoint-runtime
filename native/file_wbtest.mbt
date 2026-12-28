@@ -26,3 +26,35 @@ test "A-01 to A-05 Native file ranges, direct buffer reads and preflight errors"
     is Ok({ range_reads: 0UL, requested_bytes: 0UL, returned_bytes: 0UL, }),
   )
 }
+
+///|
+test "native transfer statuses preserve incomplete read and snapshot errors" {
+  let offset = Some(9UL)
+  let requested = 16UL
+  let size = 32UL
+  assert_eq(
+    transfer_result(5, [size, 8UL], offset~, requested~, size~),
+    Err(@source.ShortRead(offset=9UL, requested~, returned=8UL)),
+  )
+  assert_eq(
+    transfer_result(3, [size, 8UL], offset~, requested~, size~),
+    Err(@source.Io(offset=9UL, requested~, size~, reason="file read failed")),
+  )
+  for returned in [0UL, requested] {
+    assert_eq(
+      transfer_result(3, [size, returned], offset~, requested~, size~),
+      Err(@source.Io(offset=9UL, requested~, size~, reason="file read failed")),
+    )
+  }
+  assert_eq(
+    transfer_result(4, [31UL, 8UL], offset~, requested~, size~),
+    Err(
+      @source.SourceChanged(
+        offset~,
+        expected_size=size,
+        observed_size=31UL,
+        returned=8UL,
+      ),
+    ),
+  )
+}

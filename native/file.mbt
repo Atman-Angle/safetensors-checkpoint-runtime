@@ -60,22 +60,43 @@ fn FileSource::transfer(
   buffer : FixedArray[Byte],
   checking_size~ : Bool = false,
 ) -> Result[Unit, @source.ReadError] {
-  let size = self.file_size
-  let requested = length.to_uint64()
   let result = FixedArray::make(2, 0UL)
-  match file_transfer(self.handle, offset, length, buffer, result) {
+  let status = file_transfer(self.handle, offset, length, buffer, result)
+  transfer_result(
+    status,
+    result,
+    offset=if checking_size { None } else { Some(offset) },
+    requested=length.to_uint64(),
+    size=self.file_size,
+  )
+}
+
+///|
+fn transfer_result(
+  status : Int32,
+  result : FixedArray[UInt64],
+  offset~ : UInt64?,
+  requested~ : UInt64,
+  size~ : UInt64,
+) -> Result[Unit, @source.ReadError] {
+  let start = offset.unwrap_or(0UL)
+  let returned = result[1]
+  match status {
     0 => Ok(())
     4 =>
       Err(
         @source.SourceChanged(
-          offset=if checking_size { None } else { Some(offset) },
+          offset~,
           expected_size=size,
           observed_size=result[0],
-          returned=result[1],
+          returned~,
         ),
       )
-    5 => Err(@source.ShortRead(offset~, requested~, returned=result[1]))
-    _ => Err(@source.Io(offset~, requested~, size~, reason="file read failed"))
+    5 => Err(@source.ShortRead(offset=start, requested~, returned~))
+    _ =>
+      Err(
+        @source.Io(offset=start, requested~, size~, reason="file read failed"),
+      )
   }
 }
 

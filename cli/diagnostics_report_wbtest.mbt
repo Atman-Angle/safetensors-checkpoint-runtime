@@ -131,3 +131,24 @@ test "Q1-04 total overflow location uses shard order" {
   locate_overflow(diagnostic, index, 1)
   assert_eq(diagnostic, Json::object({ "tensor": "c", "shard": "1.safe" }))
 }
+
+///|
+test "derived diagnostic paths fit the text bound without splitting Unicode" {
+  let prefix = "x".repeat(1021)
+  let shard = prefix + "\u{1F680}end.safetensors"
+  let diagnostic = shard_error(
+    @shard.ShardFormat(
+      shard~,
+      tensor="weight",
+      error=@format.InvalidHeader(tensor=None, field="header", reason="invalid"),
+    ),
+    "d/index.json",
+  )
+  bound_diagnostic(diagnostic)
+  guard diagnostic is Object(fields) else {
+    fail("expected a diagnostic object")
+  }
+  assert_eq(fields["file"], @json.to_json("d/" + prefix))
+  assert_eq(fields["shard"], @json.to_json(prefix + "\u{1F680}e"))
+  assert_eq(fields["truncated"], @json.to_json(true))
+}

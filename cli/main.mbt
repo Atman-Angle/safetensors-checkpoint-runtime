@@ -26,7 +26,7 @@ fn inspect_or_check(
   }
   let output_budget : OutputBudget = { remaining: output_maximum, }
   if args.sharded {
-    let input = IndexInput::{ file: native, binary: false, }
+    let input = IndexInput::{ file: native, binary: false, tail_io: None, }
     let resolver = @meter.LocalResolver::{ index_path: args.path, meter, }
     let checkpoint = @shard.ShardedCheckpoint::open(
       meter.watch(input, index=true),
@@ -36,6 +36,9 @@ fn inspect_or_check(
       budget=args.budget,
     ) catch {
       error => {
+        if input.tail_io is Some(cause) {
+          raise Failure(read_error(cause))
+        }
         if input.binary {
           raise Failure(
             index_error(
@@ -181,6 +184,7 @@ fn one_line_json(value : Json) -> String {
   for character in value.stringify() {
     match character.to_int() {
       0x7f..<=0x9f
+      | 0xd800..<=0xdfff
       | 0x061c
       | 0x200e..<=0x200f
       | 0x2028..<=0x202e
@@ -195,10 +199,13 @@ fn one_line_json(value : Json) -> String {
 }
 
 ///|
-fn print_text(response : Map[String, Json], status : Int32) -> Unit {
+fn print_text(
+  response : Map[String, Json],
+  status : Int32,
+) -> Unit raise OutputError {
   if response["checkpoint"] is String(path) {
     let label = if status == 0 { "OK" } else { "Failed" }
-    println("\{label} \{one_line_json(@json.to_json(path))}")
+    write_line("\{label} \{one_line_json(@json.to_json(path))}")
   }
   if response.get("tensors") is Some(Array(tensors)) {
     for tensor in tensors {
@@ -221,26 +228,28 @@ fn print_text(response : Map[String, Json], status : Int32) -> Unit {
         Null => ""
         value => " shard=\{one_line_json(value)}"
       }
-      println("tensor \{name} dtype=\{dtype} shape=\{shape}\{shard}")
+      write_line("tensor \{name} dtype=\{dtype} shape=\{shape}\{shard}")
     }
   }
   if response.get("report") is Some(Object(report)) {
     for key, value in report {
       if value is Array(items) {
         for item in items {
-          println("\{key} \{one_line_json(item)}")
+          write_line("\{key} \{one_line_json(item)}")
         }
       }
     }
   }
   if response["error"] is Object(error) {
-    eprintln("error \{one_line_json(Json::object(error))}")
+    // stderr bypasses stdio and may share the same pipe as stdout.
+    guard flush_output(false) else { raise OutputFailed }
+    write_line("error \{one_line_json(Json::object(error))}", to_stderr=true)
   }
-  println("read statistics \{one_line_json(response["read_stats"])}")
+  write_line("read statistics \{one_line_json(response["read_stats"])}")
 }
 
 ///|
-fn main {
+fn run() -> Int32 raise OutputError {
   let argv = @env.args()
   let command = argv.get(1).unwrap_or("")
   if command == "--help" ||
@@ -250,8 +259,8 @@ fn main {
       (command == "inspect" || command == "check-contract") &&
       (argv[2] == "--help" || argv[2] == "-h")
     ) {
-    println(usage)
-    return
+    write_line(usage)
+    return 0
   }
   let raw = argv[argv.length().min(2):]
   let mut json = false
@@ -292,7 +301,6 @@ fn main {
         response["checkpoint"] is String(path) {
         fields["file"] = @json.to_json(path)
       }
-      bound_diagnostic(error)
       response["error"] = error
       if error is Object(fields) &&
         fields.get("category") is Some(String("Usage")) {
@@ -302,13 +310,31 @@ fn main {
       }
     }
   }
+  bound_diagnostic(response["error"])
   response["ok"] = @json.to_json(status == 0)
   response["read_stats"] = meter.json()
   response["read_trace"] = meter.trace()
   if json {
-    println(one_line_json(Json::object(response)))
+    write_line(one_line_json(Json::object(response)))
   } else {
     print_text(response, status)
+  }
+  status
+}
+
+///|
+fn main {
+  let status = try {
+    guard init_output() else { raise OutputFailed }
+    let status = run()
+    guard flush_output(false) && flush_output(true) else { raise OutputFailed }
+    status
+  } catch {
+    OutputFailed => {
+      ignore(emit_line("error: could not write CLI output", to_stderr=true))
+      ignore(flush_output(true))
+      1
+    }
   }
   if status != 0 {
     @env.exit(status)
