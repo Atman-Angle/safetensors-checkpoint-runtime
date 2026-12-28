@@ -260,14 +260,7 @@ fn ShardedCheckpoint::visit_consistent_tensors(
   visit : (@format.TensorSpec, String) -> Unit,
   on_total_overflow~ : (String, String) -> Unit = (_, _) => (),
 ) -> ConsistencyReport raise ShardError {
-  let by_shard : Map[String, Array[String]] = Map([])
-  for entry in self.index.iter_entries() {
-    let (tensor, shard) = entry
-    match by_shard.get(shard) {
-      Some(names) => names.push(tensor)
-      None => by_shard[shard] = [tensor]
-    }
-  }
+  let by_shard = @scanorder.group(self.index.iter_entries())
   let mut consumed = 0UL
   let mut total = 0UL
   for shard, names in by_shard {

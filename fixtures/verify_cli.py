@@ -349,6 +349,36 @@ def limits(cli):
         check_error(bounded, "Limit", "limit_exceeded")
         assert "report" not in bounded and bounded["error"]["field"] == "report bytes"
         check_stats(bounded, reads=2, size=data_offset(output_path))
+        assert bounded["error"]["maximum"] == "8388608"
+        stdout, stderr = invoke(cli, "check-contract", output_path, contract, status=1, machine=False)
+        assert "dtype_mismatches" not in stdout and "limit_exceeded" in stderr
+
+        index = directory / "multi.index.json"
+        second = directory / "second.safe"
+        second.write_bytes((VALID / "weights-02.safetensors").read_bytes())
+        for name, shard, total, code, options in [
+            ("bf16", "absent.safe", 7, "missing_shard", []),
+            ("wrong", second.name, 7, "missing_from_shard", []),
+            ("bf16", second.name, 8, "total_size_mismatch", []),
+            ("bf16", second.name, 8, "limit_exceeded", ["--allow-larger-declared-total"]),
+            ("bf16", second.name, 7, "limit_exceeded", []),
+        ]:
+            index.write_text(json.dumps({"metadata": {"total_size": total},
+                                         "weight_map": {"x": output_path.name, name: shard}}),
+                             encoding="utf-8")
+            args = ("check-contract", index, contract)
+            report = invoke(cli, *args, *options, status=1)
+            assert "report" not in report and report["error"]["code"] == code
+            prefix = [(None, 0, index.stat().st_size), *header_ranges(output_path, output_path.name)]
+            check_ranges(report, *prefix, *([] if shard != second.name else header_ranges(second, shard)))
+            if code == "limit_exceeded":
+                assert report["error"]["field"] == "report bytes"
+                budget = index.stat().st_size + data_offset(output_path)
+                short = invoke(cli, *args, "--max-total-bytes", str(budget), status=1)
+                check_error(short, "Limit", "limit_exceeded")
+                assert short["error"]["field"] == "total bytes" and "report" not in short
+                assert (short["error"]["tensor"], short["error"]["shard"]) == (name, shard)
+                check_ranges(short, *prefix)
     print("P-04 PASS: six structural/I/O limits, shared shard budget and bounded report output")
 
 

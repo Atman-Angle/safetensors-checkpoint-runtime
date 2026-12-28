@@ -36,12 +36,12 @@ your model. See [CLI options and exit codes](#native-cli).
 | Check a real BF16 model against Python | [Lyric-135M reproduction and results](guides/validation.md#full-forward-pass) |
 | Compare existing MoonBit readers | [Reader behavior and migration](guides/validation.md#reader-comparison) |
 
-## Install 0.1.2
+## Install 0.1.3
 
 From a MoonBit project, run the following command.
 
 ```powershell
-moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.2
+moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.3
 ```
 
 [The standalone consumer](fixtures/check_install.py) creates a new project,
@@ -64,7 +64,7 @@ policy differences, and downstream migration.
 
 ### Reproduce the current source checks
 
-Use a clean checkout of `main`, MoonBit 0.1.20261218
+Use a clean checkout of `v0.1.3`, MoonBit 0.1.20261218
 (`moonc v1.0.0-rc3+59b6157b9`), Python 3.12.7 and Node 24.11.1.
 The [CI installer](.github/install-moon.ps1) pins the compiler and core archives.
 Run these commands from the root. The real-model step downloads about 269 MB.
@@ -88,7 +88,7 @@ python -B fixtures/check_modelhub.py
 
 For the CLI demonstration use the [Native commands](#native-cli) below.
 The [main CI runs](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/workflows/ci.yml?query=branch%3Amain)
-show the tested source commits. The [release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.2)
+show the tested source commits. The [release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.3)
 link to the rc3 acceptance snapshot and the published Mooncakes package.
 The [fixed Lyric-135M comparison](fixtures/README.md#real-bf16-checkpoint)
 checks 1,152 decoded values from different shards, two contracts and the
@@ -244,7 +244,9 @@ ending in a dot or space, and Windows reserved device names raise
 extension.
 
 `shard.ShardedCheckpoint::open(index_source, resolver, limits~, index_limits~, budget~, cache_limits~)`
-binds the validated index to a `ShardResolver`. The resolver receives only
+binds the validated index to a `ShardResolver`. See the
+[two-shard resolver example](guides/usage.zh-CN.md#自定义-shardresolver)
+for a runnable Native test. The resolver receives only
 validated plain file names and returns an independent `ByteSource` for each
 shard. Bind the resolver to the same immutable checkpoint revision as the
 index so that lazy and repeated opens agree. `tensor(name, budget~)` and
@@ -401,8 +403,10 @@ The CLI exposes `--max-header-bytes`, `--max-index-bytes`, `--max-tensors`,
 `--max-rank`, `--max-elements`, `--max-range-bytes`, and `--max-total-bytes`.
 The total budget covers the index and every shard header read by the command.
 The CLI caps rank at 64 and charges a conservative 8 MiB output budget to
-inventory and contract report entries. If the budget is exceeded, it reports
-`Limit` for the `report bytes` field.
+inventory and contract report entries during collection. After overflow the
+CLI stops retaining diagnostics and finishes structural validation. Validation
+errors take precedence over `Limit` for `report bytes`. Library calls still
+return complete reports. This charge does not bound process memory.
 
 `native.FileSource::open(path)` provides a Native-only local `ByteSource`. It
 pins a regular file with a read-only handle and rejects a link at the final

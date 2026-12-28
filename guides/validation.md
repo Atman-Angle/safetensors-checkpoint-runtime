@@ -2,6 +2,22 @@
 
 [中文使用指南](usage.zh-CN.md) · [Latest release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/latest) · [Test procedures](../fixtures/README.md)
 
+## v0.1.3 compatibility checks
+
+The CLI charges its existing 8 MiB budget during report collection and keeps
+the original shard validation order. The public reader, decoder, resolver,
+and contract interfaces remain compatible with 0.1.2.
+
+The quality changes passed 88 Native and 81 JavaScript tests on Windows
+Server 2022 and Ubuntu 24.04. Both runners created a file symlink and verified
+that Native `inspect` and `check-contract` reject it before opening the shard.
+See the [quality branch CI](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/runs/52136911420).
+
+The standalone installation check exercises an F16 scalar on Native and
+JavaScript and runs the Chinese guide's two-shard example on Native. See the
+[release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.3)
+for the package and release checks.
+
 ## v0.1.0 release record
 
 | Evidence | Scope and result |
