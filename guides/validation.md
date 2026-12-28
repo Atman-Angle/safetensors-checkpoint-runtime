@@ -2,6 +2,15 @@
 
 [中文使用指南](usage.zh-CN.md) · [Latest release](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/latest) · [Test procedures](../fixtures/README.md)
 
+## v0.1.4 compatibility checks
+
+The public MoonBit signatures are unchanged. A Native read that encounters
+a read error after transferring bytes can now return ShortRead instead of Io.
+The CLI keeps the failing range in index tail diagnostics and counts the
+prefix in the logical request. Run the CLI suite to check merged output,
+closed pipes and concurrent diagnostics. The index tail test uses a simulated
+source. See the [release checks](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.4).
+
 ## v0.1.3 compatibility checks
 
 The CLI charges its existing 8 MiB budget during report collection and keeps

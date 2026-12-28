@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "Atman-Angle/safetensors-checkpoint-runtime"
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 
 TEST = r'''///|
 test "named F16 scalar from the installed runtime" {

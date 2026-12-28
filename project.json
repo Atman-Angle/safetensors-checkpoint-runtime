@@ -1,6 +1,6 @@
 {
   "name": "safetensors-checkpoint-runtime",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "SafeTensors checkpoint range reading and contract validation for MoonBit",
   "license": "Apache-2.0",
   "repository": "https://github.com/Atman-Angle/safetensors-checkpoint-runtime",

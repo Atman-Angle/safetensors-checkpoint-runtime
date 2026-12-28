@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4
+
+- Flush text output before writing diagnostics so merged logs retain complete
+  lines. A failed output write exits with status 1.
+- Preserve the index tail I/O cause while counting the eight prefix bytes.
+  Native reads that fail after transferring data now report a short read
+  with the number of bytes transferred.
+- Check the local shard resolver example in CI and test installed consumers
+  when a GitHub release is published.
+
 ## 0.1.3
 
 - Charge the CLI contract report budget as diagnostics are collected. After the

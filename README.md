@@ -36,12 +36,12 @@ your model. See [CLI options and exit codes](#native-cli).
 | Check a real BF16 model against Python | [Lyric-135M reproduction and results](guides/validation.md#full-forward-pass) |
 | Compare existing MoonBit readers | [Reader behavior and migration](guides/validation.md#reader-comparison) |
 
-## Install 0.1.3
+## Install 0.1.4
 
 From a MoonBit project, run the following command.
 
 ```powershell
-moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.3
+moon add Atman-Angle/safetensors-checkpoint-runtime@0.1.4
 ```
 
 [The standalone consumer](fixtures/check_install.py) creates a new project,
@@ -64,7 +64,7 @@ policy differences, and downstream migration.
 
 ### Reproduce the current source checks
 
-Use a clean checkout of `v0.1.3`, MoonBit 0.1.20261218
+Use a clean checkout of `v0.1.4`, MoonBit 0.1.20261218
 (`moonc v1.0.0-rc3+59b6157b9`), Python 3.12.7 and Node 24.11.1.
 The [CI installer](.github/install-moon.ps1) pins the compiler and core archives.
 Run these commands from the root. The real-model step downloads about 269 MB.
@@ -88,7 +88,7 @@ python -B fixtures/check_modelhub.py
 
 For the CLI demonstration use the [Native commands](#native-cli) below.
 The [main CI runs](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/actions/workflows/ci.yml?query=branch%3Amain)
-show the tested source commits. The [release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.3)
+show the tested source commits. The [release notes](https://github.com/Atman-Angle/safetensors-checkpoint-runtime/releases/tag/v0.1.4)
 link to the rc3 acceptance snapshot and the published Mooncakes package.
 The [fixed Lyric-135M comparison](fixtures/README.md#real-bf16-checkpoint)
 checks 1,152 decoded values from different shards, two contracts and the
